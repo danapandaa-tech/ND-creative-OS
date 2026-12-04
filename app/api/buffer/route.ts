@@ -18,17 +18,22 @@ function publishingEnabled(): boolean {
   return (process.env.PILOT_PUBLISHING_ENABLED || '').trim().toLowerCase() === 'true'
 }
 
-// GraphQL query to get user's channels
-const GET_CHANNELS_QUERY = `
-  query GetChannels {
-    channels {
-      id
-      name
-      service
-      avatar
+// Buffer's API requires channels(input: { organizationId }) — resolve the
+// key's organization first, then query that organization's channels.
+const ORGANIZATIONS_QUERY = `
+  query GetOrganizations {
+    account {
+      organizations {
+        id
+        name
+      }
     }
   }
 `
+
+function channelsQuery(orgId: string): string {
+  return `query GetChannels { channels(input: { organizationId: ${JSON.stringify(orgId)} }) { id name service avatar } }`
+}
 
 // GraphQL mutation to create a scheduled post
 const CREATE_POST_MUTATION = `
@@ -71,6 +76,14 @@ async function bufferGraphQL(query: string, variables: Record<string, unknown> =
   }
 
   return response.json()
+}
+
+async function fetchChannels(apiKey: string): Promise<{ errors?: { message: string }[]; data?: { channels: unknown[] } }> {
+  const orgs = await bufferGraphQL(ORGANIZATIONS_QUERY, {}, apiKey)
+  if (orgs.errors) return { errors: orgs.errors }
+  const orgId = orgs.data?.account?.organizations?.[0]?.id
+  if (!orgId) return { errors: [{ message: 'No Buffer organization found for this API key.' }] }
+  return bufferGraphQL(channelsQuery(orgId), {}, apiKey)
 }
 
 export async function POST(request: NextRequest) {
@@ -123,7 +136,7 @@ export async function POST(request: NextRequest) {
 
     switch (action) {
       case 'getChannels': {
-        const result = await bufferGraphQL(GET_CHANNELS_QUERY, {}, apiKey)
+        const result = await fetchChannels(apiKey)
         
         if (result.errors) {
           return NextResponse.json({ error: result.errors[0].message }, { status: 400 })
@@ -172,7 +185,7 @@ export async function POST(request: NextRequest) {
 
       case 'testConnection': {
         // Simple test - try to get channels
-        const result = await bufferGraphQL(GET_CHANNELS_QUERY, {}, apiKey)
+        const result = await fetchChannels(apiKey)
         
         if (result.errors) {
           return NextResponse.json({ 

@@ -27,30 +27,36 @@ export const dynamic = 'force-dynamic'
 
 const BUFFER_API_URL = 'https://api.buffer.com'
 
-const GET_CHANNELS_QUERY = `
-  query GetChannels {
-    channels {
-      id
-      name
-      service
-      avatar
-    }
-  }
-`
+const ORGANIZATIONS_QUERY = `query GetOrganizations { account { organizations { id name } } }`
 
-async function bufferGetChannels(apiKey: string) {
+async function bufferGraphQL(query: string, apiKey: string) {
   const response = await fetch(BUFFER_API_URL, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${apiKey}`,
     },
-    body: JSON.stringify({ query: GET_CHANNELS_QUERY }),
+    body: JSON.stringify({ query }),
   })
   if (!response.ok) {
     throw new Error(`Buffer API error: ${response.status}`)
   }
   return response.json()
+}
+
+// Buffer's API requires channels(input: { organizationId }), so resolve the
+// key's organization first, then query that organization's channels.
+async function bufferGetChannels(apiKey: string) {
+  const orgs = await bufferGraphQL(ORGANIZATIONS_QUERY, apiKey)
+  if (orgs.errors) throw new Error(orgs.errors[0].message)
+  const orgId = orgs.data?.account?.organizations?.[0]?.id
+  if (!orgId) throw new Error('No Buffer organization found for this API key.')
+  const result = await bufferGraphQL(
+    `query GetChannels { channels(input: { organizationId: ${JSON.stringify(orgId)} }) { id name service avatar } }`,
+    apiKey
+  )
+  if (result.errors) throw new Error(result.errors[0].message)
+  return result
 }
 
 export async function GET() {
