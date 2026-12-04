@@ -258,6 +258,19 @@ CREATE TABLE IF NOT EXISTS content_drafts (
 CREATE INDEX IF NOT EXISTS idx_content_drafts_user
   ON content_drafts(user_id, kind, created_at DESC);
 
+-- Per-user Buffer API keys for BYOK publishing. Only the AES-256-GCM
+-- ciphertext (base64 "iv.tag.ciphertext", key derived from PILOT_ADMIN_SECRET)
+-- is stored here; plaintext keys never reach the database, a response body, or
+-- the browser. Additive table: IF NOT EXISTS keeps this safe against the
+-- shared production Neon database, and SCHEMA_VERSION stays at 1 (see the
+-- content_drafts note above).
+CREATE TABLE IF NOT EXISTS pilot_user_buffer_keys (
+  user_id       TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  key_ciphertext TEXT NOT NULL,
+  created_at    TEXT NOT NULL,
+  updated_at    TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS audit_log (
   id         TEXT PRIMARY KEY,
   user_id    TEXT,

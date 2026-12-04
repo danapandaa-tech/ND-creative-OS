@@ -17,10 +17,11 @@
  * no longer reachable from the UI.
  */
 
-import { useState } from 'react'
-import { AlertCircle, CheckCircle2, KeyRound, Server, Trash2 } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { AlertCircle, CheckCircle2, KeyRound, Loader2, Server, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Input } from '@/components/ui/input'
 import { useBufferStore, usePilotStore, useUIStore } from '@/lib/stores'
 
 export function SettingsScreen() {
@@ -31,6 +32,72 @@ export function SettingsScreen() {
   const bufferKey = useBufferStore((s) => s.apiKey)
 
   const [purged, setPurged] = useState(false)
+
+  // Buffer BYOK connection state — the server is the source of truth. The key
+  // value itself is never returned by the API; only a "…last4" hint.
+  const [bufferConnected, setBufferConnected] = useState(false)
+  const [bufferKeyHint, setBufferKeyHint] = useState<string | null>(null)
+  const [bufferKeyInput, setBufferKeyInput] = useState('')
+  const [bufferSaving, setBufferSaving] = useState(false)
+  const [bufferError, setBufferError] = useState<string | null>(null)
+  const [bufferChannels, setBufferChannels] = useState<
+    { id: string; name: string; service: string }[]
+  >([])
+
+  useEffect(() => {
+    fetch('/api/buffer/key')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!data) return
+        setBufferConnected(Boolean(data.connected))
+        setBufferKeyHint(data.keyHint ?? null)
+        if (data.connected) useBufferStore.getState().setConnected(true)
+      })
+      .catch(() => {})
+  }, [])
+
+  async function saveBufferKey() {
+    setBufferSaving(true)
+    setBufferError(null)
+    try {
+      const res = await fetch('/api/buffer/key', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ apiKey: bufferKeyInput }),
+      })
+      const data = await res.json()
+      if (!res.ok || data.error) {
+        setBufferError(data.error || 'Could not save the key.')
+      } else {
+        setBufferConnected(true)
+        setBufferKeyHint(data.keyHint ?? null)
+        setBufferChannels(data.channels || [])
+        setBufferKeyInput('')
+        useBufferStore.getState().setConnected(true)
+        useBufferStore.getState().setChannels(data.channels || [])
+      }
+    } catch {
+      setBufferError('Could not reach the server.')
+    } finally {
+      setBufferSaving(false)
+    }
+  }
+
+  async function disconnectBuffer() {
+    setBufferSaving(true)
+    setBufferError(null)
+    try {
+      await fetch('/api/buffer/key', { method: 'DELETE' })
+      setBufferConnected(false)
+      setBufferKeyHint(null)
+      setBufferChannels([])
+      useBufferStore.getState().disconnect()
+    } catch {
+      setBufferError('Could not reach the server.')
+    } finally {
+      setBufferSaving(false)
+    }
+  }
 
   const storedKeys = [
     providerSettings.groqKey && 'groqKey',
@@ -122,6 +189,85 @@ AI_API_KEY=<only for remote providers>`}
               root; restart the dev server after editing. Never paste a key into this page.
             </p>
           </div>
+        </CardContent>
+      </Card>
+
+      {/* Buffer publishing (BYOK) */}
+      <Card className="bg-card border-border">
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <KeyRound className="h-5 w-5 text-primary" />
+            Buffer publishing
+          </CardTitle>
+          <CardDescription>
+            Connect your own Buffer account. The key is sent once over HTTPS, stored encrypted on
+            the server (AES-256-GCM), and never kept in this browser. Only the last 4 characters
+            are ever shown back.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          {bufferConnected ? (
+            <>
+              <p className="flex items-center gap-2 text-sm text-chart-3">
+                <CheckCircle2 className="h-4 w-4" />
+                Connected{bufferKeyHint ? (
+                  <>
+                    {' '}— key <span className="font-mono">{bufferKeyHint}</span>
+                  </>
+                ) : null}
+              </p>
+              {bufferChannels.length > 0 && (
+                <p className="text-sm text-muted-foreground">
+                  Channels:{' '}
+                  <span className="text-foreground">
+                    {bufferChannels.map((c) => `${c.name} (${c.service})`).join(', ')}
+                  </span>
+                </p>
+              )}
+              <Button
+                variant="outline"
+                onClick={disconnectBuffer}
+                disabled={bufferSaving}
+                className="gap-2 border-destructive/40 text-destructive"
+              >
+                {bufferSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
+                Disconnect
+              </Button>
+            </>
+          ) : (
+            <>
+              <div className="flex gap-2">
+                <Input
+                  type="password"
+                  value={bufferKeyInput}
+                  onChange={(e) => setBufferKeyInput(e.target.value)}
+                  placeholder="Paste your Buffer API key"
+                  autoComplete="off"
+                  className="bg-input border-border"
+                />
+                <Button onClick={saveBufferKey} disabled={bufferSaving || !bufferKeyInput.trim()}>
+                  {bufferSaving ? (
+                    <>
+                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                      Testing…
+                    </>
+                  ) : (
+                    'Save & test'
+                  )}
+                </Button>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                The key is verified against Buffer before it is stored. Publishing still requires
+                the operator to enable it on the server.
+              </p>
+            </>
+          )}
+          {bufferError && (
+            <p className="flex items-center gap-2 text-sm text-destructive">
+              <AlertCircle className="h-4 w-4" />
+              {bufferError}
+            </p>
+          )}
         </CardContent>
       </Card>
 

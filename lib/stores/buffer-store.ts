@@ -79,6 +79,14 @@ export const useBufferStore = create<BufferStore>()(
     }),
     {
       name: 'buffer-store',
+      // A Buffer API key must never be persisted to localStorage. Only
+      // non-secret UI state is written; connection state is re-derived from
+      // GET /api/buffer/key (the server-side encrypted store is the source of
+      // truth), not from anything persisted here.
+      partialize: (state) => ({
+        channels: state.channels,
+        scheduledPosts: state.scheduledPosts,
+      }),
     }
   )
 )

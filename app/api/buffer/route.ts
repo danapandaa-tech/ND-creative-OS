@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { getDb } from '@/lib/pilot/db/client.ts'
 import { requireUser } from '@/lib/pilot/web/session.ts'
+import { getUserBufferKey } from '@/lib/pilot/buffer/keys.ts'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -78,7 +79,7 @@ export async function POST(request: NextRequest) {
       {
         code: 'publishing_disabled',
         error:
-          'Publishing is disabled during this pilot: nothing is scheduled or posted. To turn it on, set PILOT_PUBLISHING_ENABLED=true and BUFFER_API_KEY in the server environment. Never in the browser.',
+          'Publishing is disabled during this pilot: nothing is scheduled or posted. The operator turns it on with PILOT_PUBLISHING_ENABLED=true in the server environment.',
       },
       { status: 403 }
     )
@@ -100,16 +101,22 @@ export async function POST(request: NextRequest) {
         {
           code: 'client_key_rejected',
           error:
-            'A Buffer API key must not be sent from the browser. It belongs in BUFFER_API_KEY on the server.',
+            'A Buffer API key must not be sent with a publishing request. Connect it once in Settings — it is stored encrypted on the server.',
         },
         { status: 400 }
       )
     }
 
-    const apiKey = process.env.BUFFER_API_KEY
+    // Per-user BYOK: the Buffer key comes from the encrypted store, keyed by
+    // the session user. There is no shared server-environment key any more.
+    const apiKey = await getUserBufferKey(auth.db, auth.userId)
     if (!apiKey) {
       return NextResponse.json(
-        { code: 'publishing_not_configured', error: 'BUFFER_API_KEY is not set on the server.' },
+        {
+          code: 'buffer_not_connected',
+          error:
+            'Buffer is not connected for this account. Connect it in Settings → Buffer publishing, then try again.',
+        },
         { status: 503 }
       )
     }

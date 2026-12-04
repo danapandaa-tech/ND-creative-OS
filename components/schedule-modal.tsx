@@ -3,11 +3,13 @@
 /**
  * Scheduling dialog.
  *
- * Publishing is disabled for this pilot, so the Buffer API key input that used
- * to live here is gone: a key typed into a dialog ends up in localStorage and is
- * then sent in a request body, which is exactly where secrets must not be. The
- * server route refuses the call unless PILOT_PUBLISHING_ENABLED is set, and reads
- * BUFFER_API_KEY from its own environment.
+ * Buffer is now per-user BYOK: each user connects their own Buffer API key in
+ * Settings → Buffer publishing. The key is stored encrypted on the server
+ * (pilot_user_buffer_keys) and never enters this dialog, localStorage, or any
+ * request body from the browser. This dialog only asks the server whether a
+ * key is connected (GET /api/buffer/key) and, if so, loads channels and
+ * schedules through /api/buffer, which decrypts the user's key server-side.
+ * The server still refuses everything unless PILOT_PUBLISHING_ENABLED is set.
  */
 
 import { useState, useCallback, useEffect } from 'react'
@@ -42,10 +44,9 @@ interface ScheduleModalProps {
 }
 
 export function ScheduleModal({ open, onOpenChange, initialContent = '', platform }: ScheduleModalProps) {
-  const { 
-    isConnected, 
-    apiKey, 
-    channels, 
+  const {
+    isConnected,
+    channels,
     isScheduling,
     setConnected,
     setChannels,
@@ -82,10 +83,24 @@ export function ScheduleModal({ open, onOpenChange, initialContent = '', platfor
     }
   }, [open, initialContent, platform, channels])
 
+  // Connection state comes from the server: is a Buffer key stored (encrypted)
+  // for this user? Checked each time the dialog opens.
+  useEffect(() => {
+    if (!open) return
+    let cancelled = false
+    fetch('/api/buffer/key')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!cancelled && data) setConnected(Boolean(data.connected))
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [open, setConnected])
+
   // Load channels when connected
   const loadChannels = useCallback(async () => {
-    if (!apiKey) return
-    
     setLoadingChannels(true)
     setError(null)
     
@@ -110,13 +125,13 @@ export function ScheduleModal({ open, onOpenChange, initialContent = '', platfor
     } finally {
       setLoadingChannels(false)
     }
-  }, [apiKey, setChannels, setConnected, setLoadingChannels])
+  }, [setChannels, setConnected, setLoadingChannels])
 
   useEffect(() => {
-    if (open && apiKey && channels.length === 0) {
+    if (open && isConnected && channels.length === 0) {
       loadChannels()
     }
-  }, [open, apiKey, channels.length, loadChannels])
+  }, [open, isConnected, channels.length, loadChannels])
 
   const handleSchedule = async () => {
     if (!content.trim()) {
@@ -214,23 +229,22 @@ export function ScheduleModal({ open, onOpenChange, initialContent = '', platfor
             </div>
             <p className="text-sm text-muted-foreground">Redirecting...</p>
           </div>
-        ) : !isConnected || !apiKey ? (
+        ) : !isConnected ? (
           <div className="space-y-4 py-4">
             <div className="flex items-start gap-3 rounded-lg border border-border bg-secondary/40 p-4">
               <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-chart-4" />
               <div className="space-y-1 text-sm">
                 <p className="font-medium text-foreground">
-                  Publishing is disabled during this pilot
+                  Buffer is not connected yet
                 </p>
                 <p className="text-muted-foreground">
-                  Nothing is scheduled or posted from here. The server refuses this route unless
-                  the operator explicitly sets{' '}
-                  <span className="font-mono">PILOT_PUBLISHING_ENABLED=true</span>.
+                  Connect your own Buffer account first: go to{' '}
+                  <span className="font-medium text-foreground">Settings → Buffer publishing</span>{' '}
+                  and paste your Buffer API key. It is stored encrypted on the server and never in
+                  this browser.
                 </p>
                 <p className="text-muted-foreground">
-                  A Buffer API key is never entered in the browser. It belongs in{' '}
-                  <span className="font-mono">BUFFER_API_KEY</span> in the server environment, and
-                  this dialog can neither read nor change it.
+                  Once connected, come back here to pick a channel and schedule this content.
                 </p>
               </div>
             </div>
