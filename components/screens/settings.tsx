@@ -256,6 +256,22 @@ AI_API_KEY=<only for remote providers>`}
                   )}
                 </Button>
               </div>
+              <div className="rounded-md bg-secondary/50 p-3 text-xs text-muted-foreground space-y-1.5">
+                <p className="font-medium text-foreground">New to Buffer? Two minutes:</p>
+                <ol className="list-decimal list-inside space-y-1">
+                  <li>
+                    Create a free account at{' '}
+                    <a href="https://buffer.com" target="_blank" rel="noopener noreferrer" className="underline hover:text-primary">buffer.com</a>{' '}
+                    and connect the social channels you want to post to.
+                  </li>
+                  <li>
+                    Open{' '}
+                    <a href="https://developers.buffer.com" target="_blank" rel="noopener noreferrer" className="underline hover:text-primary">developers.buffer.com</a>{' '}
+                    and create an API key.
+                  </li>
+                  <li>Paste it above. Posts you schedule here go to your channels through your Buffer account.</li>
+                </ol>
+              </div>
               <p className="text-xs text-muted-foreground">
                 The key is verified against Buffer before it is stored. Publishing still requires
                 the operator to enable it on the server.
