@@ -119,21 +119,21 @@ export function SettingsScreen() {
   return (
     <div className="space-y-6 p-6 lg:p-8 animate-in fade-in duration-500">
       <div>
-        <h1 className="mb-2 text-3xl font-bold text-balance">Model &amp; account</h1>
+        <h1 className="mb-2 text-3xl font-bold text-balance">Settings</h1>
         <p className="text-muted-foreground">
-          Read-only. The model is configured on the server, not in this browser.
+          Your account, premium access and connections.
         </p>
       </div>
 
-      {/* Model configuration */}
+      {/* AI status */}
       <Card className="bg-card border-border">
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
             <Server className="h-5 w-5 text-primary" />
-            Configured model
+            AI status
           </CardTitle>
           <CardDescription>
-            Reported by the server. The API key value is never sent to the browser.
+            The AI that powers your readings and drafts. Nothing to set up here.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
@@ -143,32 +143,37 @@ export function SettingsScreen() {
             <>
               <div className="flex items-center gap-2 text-sm font-medium text-chart-3">
                 <CheckCircle2 className="h-4 w-4" />
-                Ready — real generations enabled
+                AI is ready — real generations enabled
               </div>
-              <dl className="grid gap-2 text-sm sm:grid-cols-[140px_1fr]">
-                <dt className="text-muted-foreground">Provider</dt>
-                <dd className="font-mono">{model.provider}</dd>
-                <dt className="text-muted-foreground">Model</dt>
-                <dd className="font-mono">{model.modelId}</dd>
-                <dt className="text-muted-foreground">Endpoint</dt>
-                <dd className="font-mono break-all">{model.baseUrl}</dd>
-                <dt className="text-muted-foreground">Location</dt>
-                <dd>{model.local ? 'Local (loopback) — nothing leaves this machine' : 'Remote'}</dd>
-                <dt className="text-muted-foreground">API key</dt>
-                <dd>
-                  {model.local
-                    ? 'Not required for a loopback endpoint'
-                    : model.apiKeyPresent
-                      ? 'Present in the server environment'
-                      : 'MISSING — calls will be refused'}
-                </dd>
-              </dl>
+              <details className="text-sm">
+                <summary className="cursor-pointer text-xs text-muted-foreground hover:text-foreground">
+                  Technical details
+                </summary>
+                <dl className="mt-2 grid gap-2 text-sm sm:grid-cols-[140px_1fr]">
+                  <dt className="text-muted-foreground">Provider</dt>
+                  <dd className="font-mono">{model.provider}</dd>
+                  <dt className="text-muted-foreground">Model</dt>
+                  <dd className="font-mono">{model.modelId}</dd>
+                  <dt className="text-muted-foreground">Endpoint</dt>
+                  <dd className="font-mono break-all">{model.baseUrl}</dd>
+                  <dt className="text-muted-foreground">Location</dt>
+                  <dd>{model.local ? 'Local (loopback) — nothing leaves this machine' : 'Remote'}</dd>
+                  <dt className="text-muted-foreground">API key</dt>
+                  <dd>
+                    {model.local
+                      ? 'Not required for a loopback endpoint'
+                      : model.apiKeyPresent
+                        ? 'Present in the server environment'
+                        : 'MISSING — calls will be refused'}
+                  </dd>
+                </dl>
+              </details>
             </>
           ) : (
             <>
               <div className="flex items-center gap-2 text-sm font-medium text-destructive">
                 <AlertCircle className="h-4 w-4" />
-                Not configured — nothing will be generated
+                The AI is not available right now — nothing will be generated
               </div>
               <p className="text-sm text-muted-foreground">{model.message}</p>
               <p className="text-xs text-muted-foreground">
@@ -176,19 +181,6 @@ export function SettingsScreen() {
               </p>
             </>
           )}
-
-          <div className="rounded-md bg-secondary/50 p-3 text-xs text-muted-foreground">
-            <p className="mb-1 font-medium text-foreground">To change it, edit the server env:</p>
-            <pre className="overflow-x-auto font-mono leading-relaxed">
-{`AI_BASE_URL=http://127.0.0.1:1234/v1
-AI_MODEL=<loaded-model-id>
-AI_API_KEY=<only for remote providers>`}
-            </pre>
-            <p className="mt-2">
-              In local development that is <span className="font-mono">.env.local</span> in the app
-              root; restart the dev server after editing. Never paste a key into this page.
-            </p>
-          </div>
         </CardContent>
       </Card>
 

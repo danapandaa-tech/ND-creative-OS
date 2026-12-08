@@ -52,7 +52,7 @@ export function AppShell() {
       <div className="flex h-screen w-full items-center justify-center">
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
           <Loader2 className="h-4 w-4 animate-spin" />
-          Loading your pilot workspace…
+          Loading your workspace…
         </div>
       </div>
     )
@@ -88,7 +88,7 @@ export function AppShell() {
         {loadError && (
           <div className="flex items-center gap-2 border-b border-destructive/30 bg-destructive/10 px-4 py-2 text-xs text-destructive">
             <AlertCircle className="h-3.5 w-3.5 shrink-0" />
-            Could not reach the pilot server: {loadError}
+            Could not reach the server: {loadError}
           </div>
         )}
         {LOCAL_ONLY_TABS.has(activeTab) && <LocalOnlyNotice />}
@@ -104,7 +104,7 @@ function LocalOnlyNotice() {
       <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-chart-4" />
       <span>
         This profile is stored <strong className="text-foreground">only in this browser</strong>.
-        It is not part of your pilot record and the model never reads it. The facts the pilot
+        It is not part of your account record and the model never reads it. The facts the app
         remembers are held server-side and shown in Brain Dump under “Remembered from this”.
       </span>
     </div>
