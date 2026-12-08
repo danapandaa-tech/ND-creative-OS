@@ -211,9 +211,17 @@ export function SettingsScreen() {
             </a>
           </Button>
           <p className="mt-3 text-xs text-muted-foreground">
-            Bringing your own keys stays free, always. Credit packs for smaller top-ups are coming
-            soon.
+            Bringing your own keys stays free, always.
           </p>
+          <Button asChild variant="outline" className="mt-3 gap-2">
+            <a
+              href="https://buy.stripe.com/eVqcMYbxweOKeIS3nE7N602"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Buy a credit pack · 30 generations, £3
+            </a>
+          </Button>
         </CardContent>
       </Card>
 
