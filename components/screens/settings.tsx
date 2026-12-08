@@ -18,7 +18,7 @@
  */
 
 import { useEffect, useState } from 'react'
-import { AlertCircle, CheckCircle2, KeyRound, Loader2, Server, Trash2 } from 'lucide-react'
+import { AlertCircle, CheckCircle2, KeyRound, Loader2, Server, Sparkles, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -189,6 +189,39 @@ AI_API_KEY=<only for remote providers>`}
               root; restart the dev server after editing. Never paste a key into this page.
             </p>
           </div>
+        </CardContent>
+      </Card>
+
+      {/* Premium model access */}
+      <Card className="bg-card border-border">
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <Sparkles className="h-5 w-5 text-primary" />
+            Premium model access
+          </CardTitle>
+          <CardDescription>
+            One payment, yours for good. $29 founding price, secure checkout via Stripe. After
+            checkout, forward your receipt to{' '}
+            <a href="mailto:contact@indigos.uk" className="underline hover:text-primary">
+              contact@indigos.uk
+            </a>{' '}
+            and we enable premium on your account within 24 hours.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <Button asChild className="gap-2">
+            <a
+              href="https://buy.stripe.com/cNi00c9po21YbwGgaq7N604"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Get premium access · $29 one-time
+            </a>
+          </Button>
+          <p className="mt-3 text-xs text-muted-foreground">
+            Bringing your own keys stays free, always. Credit packs for smaller top-ups are coming
+            soon.
+          </p>
         </CardContent>
       </Card>
 
