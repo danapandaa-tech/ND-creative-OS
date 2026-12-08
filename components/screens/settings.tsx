@@ -192,7 +192,7 @@ export function SettingsScreen() {
             Premium model access
           </CardTitle>
           <CardDescription>
-            One payment, yours for good. $29 founding price, secure checkout via Stripe. After
+            One payment, yours for good. £29 founding price, secure checkout via Stripe. After
             checkout, forward your receipt to{' '}
             <a href="mailto:contact@indigos.uk" className="underline hover:text-primary">
               contact@indigos.uk
@@ -207,7 +207,7 @@ export function SettingsScreen() {
               target="_blank"
               rel="noopener noreferrer"
             >
-              Get premium access · $29 one-time
+              Get premium access · £29 one-time
             </a>
           </Button>
           <p className="mt-3 text-xs text-muted-foreground">
