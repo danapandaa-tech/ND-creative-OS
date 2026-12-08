@@ -127,6 +127,26 @@ export async function revokeSession(db: Db, sessionId: string): Promise<void> {
     .run(nowIso(), sessionId)
 }
 
+/** Replace a user's password hash. Used by the password reset flow. */
+export async function updateUserPasswordHash(
+  db: Db,
+  userId: string,
+  passwordHash: string
+): Promise<boolean> {
+  const res = await db
+    .prepare('UPDATE users SET password_hash = ? WHERE id = ?')
+    .run(passwordHash, userId)
+  return res.changes > 0
+}
+
+/** Revoke every live session for a user, e.g. after a password reset. */
+export async function revokeAllSessionsForUser(db: Db, userId: string): Promise<number> {
+  const res = await db
+    .prepare('UPDATE sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL')
+    .run(nowIso(), userId)
+  return res.changes
+}
+
 /* ------------------------------------------------------------ mcp tokens */
 
 export async function insertMcpToken(

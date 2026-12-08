@@ -29,6 +29,35 @@ export function SignInScreen() {
   const [displayName, setDisplayName] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [forgotOpen, setForgotOpen] = useState(false)
+  const [forgotEmail, setForgotEmail] = useState('')
+  const [forgotBusy, setForgotBusy] = useState(false)
+  const [forgotError, setForgotError] = useState<string | null>(null)
+  const [forgotSent, setForgotSent] = useState(false)
+
+  async function handleForgotSubmit(event: React.FormEvent) {
+    event.preventDefault()
+    if (forgotBusy) return
+    setForgotBusy(true)
+    setForgotError(null)
+    try {
+      const res = await fetch('/api/pilot/auth/forgot', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: forgotEmail.trim() }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok || !data?.ok) {
+        setForgotError(data?.error ?? 'Something went wrong. Please try again.')
+        return
+      }
+      setForgotSent(true)
+    } catch {
+      setForgotError('Could not reach the server. Please try again.')
+    } finally {
+      setForgotBusy(false)
+    }
+  }
 
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault()
@@ -61,6 +90,76 @@ export function SignInScreen() {
             </CardDescription>
           </CardHeader>
           <CardContent>
+            {forgotOpen ? (
+              forgotSent ? (
+                <div className="space-y-4">
+                  <div className="flex items-start gap-2 rounded-md border border-chart-3/30 bg-chart-3/10 p-3 text-sm">
+                    <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-chart-3" />
+                    <span>
+                      If that email has an account, a reset link is on its way. The link works
+                      once and expires in 30 minutes.
+                    </span>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    className="w-full text-muted-foreground"
+                    onClick={() => {
+                      setForgotOpen(false)
+                      setForgotSent(false)
+                      setForgotError(null)
+                    }}
+                  >
+                    Back to sign in
+                  </Button>
+                </div>
+              ) : (
+                <form onSubmit={handleForgotSubmit} className="space-y-4">
+                  <p className="text-sm text-muted-foreground">
+                    Enter the email on your pilot account and we will send you a link to reset
+                    your password.
+                  </p>
+                  <div className="space-y-2">
+                    <Label htmlFor="forgot-email">Email</Label>
+                    <Input
+                      id="forgot-email"
+                      type="email"
+                      autoComplete="email"
+                      required
+                      value={forgotEmail}
+                      onChange={(e) => setForgotEmail(e.target.value)}
+                      placeholder="you@example.com"
+                      className="bg-secondary/50 border-border"
+                      disabled={forgotBusy}
+                    />
+                  </div>
+
+                  {forgotError && (
+                    <div className="flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
+                      <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                      <span>{forgotError}</span>
+                    </div>
+                  )}
+
+                  <Button type="submit" disabled={forgotBusy} className="w-full gap-2">
+                    {forgotBusy && <Loader2 className="h-4 w-4 animate-spin" />}
+                    Send reset link
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    className="w-full text-muted-foreground"
+                    disabled={forgotBusy}
+                    onClick={() => {
+                      setForgotOpen(false)
+                      setForgotError(null)
+                    }}
+                  >
+                    Back to sign in
+                  </Button>
+                </form>
+              )
+            ) : (
             <form onSubmit={handleSubmit} className="space-y-4">
               <div className="space-y-2">
                 <Label htmlFor="email">Email</Label>
@@ -142,7 +241,25 @@ export function SignInScreen() {
                   ? 'Already have an account? Sign in'
                   : 'New to the pilot? Create an account'}
               </Button>
+
+              {mode === 'signin' && (
+                <button
+                  type="button"
+                  className="w-full text-center text-xs text-muted-foreground underline-offset-4 hover:underline"
+                  disabled={busy}
+                  onClick={() => {
+                    setForgotOpen(true)
+                    setForgotEmail(email)
+                    setForgotSent(false)
+                    setForgotError(null)
+                    setError(null)
+                  }}
+                >
+                  Forgot password?
+                </button>
+              )}
             </form>
+            )}
           </CardContent>
         </Card>
 
