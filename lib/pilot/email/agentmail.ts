@@ -43,7 +43,7 @@ export async function sendPasswordResetEmail(input: ResetEmailInput): Promise<Se
 
   try {
     const res = await fetch(
-      `${AGENTMAIL_API_BASE}/inboxes/${encodeURIComponent(inboxId)}/messages`,
+      `${AGENTMAIL_API_BASE}/inboxes/${encodeURIComponent(inboxId)}/messages/send`,
       {
         method: 'POST',
         headers: {
