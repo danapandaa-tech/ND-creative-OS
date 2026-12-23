@@ -303,4 +303,33 @@ CREATE TABLE IF NOT EXISTS audit_log (
 );
 
 CREATE INDEX IF NOT EXISTS idx_audit_user ON audit_log(user_id, created_at DESC);
+
+-- Additive billing tables. SCHEMA_VERSION stays at 1: every statement is
+-- IF NOT EXISTS, so existing pilot databases pick these up on next open.
+CREATE TABLE IF NOT EXISTS user_entitlements (
+  user_id    TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  premium    INTEGER NOT NULL DEFAULT 0,
+  credits    INTEGER NOT NULL DEFAULT 0,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS stripe_events (
+  event_id   TEXT PRIMARY KEY,
+  type       TEXT NOT NULL,
+  outcome    TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS stripe_unmatched (
+  id         TEXT PRIMARY KEY,
+  event_id   TEXT NOT NULL,
+  email      TEXT,
+  product    TEXT,
+  amount     INTEGER,
+  currency   TEXT,
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_stripe_unmatched_created
+  ON stripe_unmatched(created_at DESC);
 `
