@@ -40,24 +40,28 @@ export async function POST(request: Request) {
   }
 
   const db = getDb()
-  const result = await consumePasswordResetToken(db, token)
-  if (!result.ok) {
-    return NextResponse.json(
-      { ok: false, error: ERROR_TEXT[result.reason] ?? ERROR_TEXT.invalid_token },
-      { status: 400 }
-    )
-  }
+  return db.transaction(async db => {
+    const result = await consumePasswordResetToken(db, token)
+    if (!result.ok) {
+      return NextResponse.json(
+        { ok: false, error: ERROR_TEXT[result.reason] ?? ERROR_TEXT.invalid_token },
+        { status: 400 }
+      )
+    }
 
-  const updated = await repo.updateUserPasswordHash(db, result.userId, hashPassword(password))
-  if (!updated) {
-    return NextResponse.json(
-      { ok: false, error: 'The account for this reset link no longer exists.' },
-      { status: 400 }
-    )
-  }
+    const updated = await repo.updateUserPasswordHash(db, result.userId, hashPassword(password))
+    if (!updated) {
+      throw new Error('Reset account unavailable')
+    }
 
-  await repo.revokeAllSessionsForUser(db, result.userId)
-  await repo.audit(db, { userId: result.userId, action: 'password_reset.completed' })
+    await db.prepare('UPDATE pilot_password_resets SET used_at = ? WHERE user_id = ? AND used_at IS NULL')
+      .run(repo.nowIso(), result.userId)
+    await repo.revokeAllSessionsForUser(db, result.userId)
+    await repo.audit(db, { userId: result.userId, action: 'password_reset.completed' })
 
-  return NextResponse.json({ ok: true })
+    return NextResponse.json({ ok: true })
+  }).catch(() => NextResponse.json(
+    { ok: false, error: 'Could not confirm the reset. Try signing in or request a new link.' },
+    { status: 503 }
+  ))
 }

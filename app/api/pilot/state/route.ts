@@ -21,7 +21,7 @@ export async function GET(request: Request) {
   const readiness = describeReadiness(config)
 
   if (!userId) {
-    return NextResponse.json({ signedIn: false, model: publicModelStatus(readiness) })
+    return NextResponse.json({ signedIn: false, model: null })
   }
 
   const url = new URL(request.url)

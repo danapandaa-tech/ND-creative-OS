@@ -167,6 +167,7 @@ export const usePilotStore = create<PilotStore>()((set, get) => ({
     const query = conversationId ? `?conversationId=${encodeURIComponent(conversationId)}` : ''
     try {
       const res = await fetch(`/api/pilot/state${query}`, { cache: 'no-store' })
+      if (!res.ok) throw new Error('Could not load your workspace. Please retry.')
       const data = await res.json()
 
       if (!data?.signedIn) {
@@ -219,6 +220,10 @@ export const usePilotStore = create<PilotStore>()((set, get) => ({
     const { status, data } = await postJson('/api/pilot/auth', { action: 'signin', email, password })
     if (!data?.ok) return { ok: false, error: data?.error ?? `Sign-in failed (HTTP ${status}).` }
     await get().refresh()
+    const state = get()
+    if (state.status !== 'authenticated' || state.loadError || !state.user || state.user.id !== data.user?.id) {
+      return { ok: false, error: state.loadError || 'Session not confirmed. Allow cookies and try signing in again.' }
+    }
     return { ok: true }
   },
 
@@ -231,11 +236,19 @@ export const usePilotStore = create<PilotStore>()((set, get) => ({
     })
     if (!data?.ok) return { ok: false, error: data?.error ?? `Could not create the account (HTTP ${status}).` }
     await get().refresh()
+    const state = get()
+    if (state.status !== 'authenticated' || state.loadError || !state.user || state.user.id !== data.user?.id) {
+      return { ok: false, error: state.loadError || 'Session not confirmed. Allow cookies and try signing in again.' }
+    }
     return { ok: true }
   },
 
   signOut: async () => {
-    await postJson('/api/pilot/auth', { action: 'signout' }).catch(() => null)
+    const reply = await postJson('/api/pilot/auth', { action: 'signout' }).catch(() => null)
+    if (!reply?.data?.ok) {
+      set({ loadError: 'Sign-out was not confirmed. Please try again before leaving this device.' })
+      return
+    }
     // The local draft keeps its owner id, so signing back in as the same account
     // restores it while a different account starts from an empty textarea.
     // Generated drafts are dropped instead: they are another account's records

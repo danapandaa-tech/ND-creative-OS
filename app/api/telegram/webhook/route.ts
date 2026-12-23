@@ -42,7 +42,7 @@ async function sendTelegram(chatId: string, text: string): Promise<void> {
   }
 
   if (process.env.PILOT_TELEGRAM_SEND_ENABLED !== 'true') {
-    console.log(JSON.stringify({ telegram: 'send-disabled', chatId, text }))
+    console.log('Telegram delivery disabled')
     return
   }
 
@@ -132,6 +132,7 @@ async function handleUpdate(update: TelegramUpdate): Promise<void> {
   const message = update.message
   if (!message?.text) return
 
+  if (message.chat.type && message.chat.type !== 'private') return
   const text = message.text.trim()
   const chatId = String(message.chat.id)
   const username = message.chat.username ?? message.from?.username ?? null
@@ -141,8 +142,9 @@ async function handleUpdate(update: TelegramUpdate): Promise<void> {
     const arg = text.slice('/start'.length).trim()
 
     if (arg) {
-      const consumed = await consumeTelegramLinkCode(db, arg, chatId)
-      if (consumed.ok) {
+      const consumed = await db.transaction(async db => {
+        const consumed = await consumeTelegramLinkCode(db, arg, chatId)
+        if (!consumed.ok) return consumed
         await repo.unlinkTelegramChat(db, chatId)
         await repo.insertTelegramLink(db, {
           userId: consumed.userId,
@@ -150,6 +152,9 @@ async function handleUpdate(update: TelegramUpdate): Promise<void> {
           telegramUserId: message.from?.id ? String(message.from.id) : null,
           telegramUsername: username,
         })
+        return consumed
+      })
+      if (consumed.ok) {
         await sendTelegram(
           chatId,
           'Connected. 🦊 Your Creator OS doorway is live here now. Paste a brain dump whenever you are ready.'
@@ -211,11 +216,6 @@ async function handleUpdate(update: TelegramUpdate): Promise<void> {
       chatId,
       'This Telegram chat is not connected to Creator OS yet. Send /start first.'
     )
-    return
-  }
-
-  if (message.chat.type && message.chat.type !== 'private') {
-    await sendTelegram(chatId, 'For the private pilot, Creator OS only responds in a one-to-one Telegram chat.')
     return
   }
 

@@ -13,9 +13,11 @@ import { getDb } from '@/lib/pilot/db/client.ts'
 import * as repo from '@/lib/pilot/db/repo.ts'
 import {
   countRecentResets,
+  finishDelivery,
   issuePasswordResetToken,
   RESET_MAX_PER_HOUR,
 } from '@/lib/pilot/auth/password-reset.ts'
+import { reserveAttempt } from '@/lib/pilot/auth/limits.ts'
 import { sendPasswordResetEmail } from '@/lib/pilot/email/agentmail.ts'
 
 export const runtime = 'nodejs'
@@ -56,24 +58,19 @@ export async function POST(request: Request) {
     return NextResponse.json(GENERIC_RESPONSE)
   }
 
-  const recent = await countRecentResets(db, user.id)
-  if (recent >= RESET_MAX_PER_HOUR) {
-    // Rate limited: still a generic success, just no new email.
-    return NextResponse.json(GENERIC_RESPONSE)
-  }
-
-  const { token } = await issuePasswordResetToken(db, user.id)
+  if (!await reserveAttempt(db, 'forgot', email, 6, 60)) return NextResponse.json(GENERIC_RESPONSE)
+  const issued = await db.transaction(async tx => {
+    await tx.prepare('UPDATE users SET id = id WHERE id = ?').run(user.id)
+    if (await countRecentResets(tx, user.id) >= RESET_MAX_PER_HOUR) return null
+    return issuePasswordResetToken(tx, user.id, true)
+  })
+  if (!issued) return NextResponse.json(GENERIC_RESPONSE)
+  const { token } = issued
   const origin = appOrigin(request)
   const resetUrl = `${origin}/reset?token=${token}`
 
   const sent = await sendPasswordResetEmail({ to: user.email, resetUrl })
-  if (!sent.ok) {
-    // Do not leak the token; report a plain delivery failure so the user can retry.
-    return NextResponse.json(
-      { ok: false, error: 'The reset email could not be sent right now. Please try again later.' },
-      { status: 502 }
-    )
-  }
-
+  await finishDelivery(db, user.id, token, sent.ok)
+  if (!sent.ok) console.warn('Password reset delivery failed')
   return NextResponse.json(GENERIC_RESPONSE)
 }

@@ -32,6 +32,7 @@ export interface Stmt {
 }
 
 export interface Db {
+  transaction<T>(work: (tx: Db) => Promise<T>): Promise<T>
   prepare(sql: string): Stmt
   exec(sql: string): Promise<void>
   close(): Promise<void>
@@ -87,7 +88,15 @@ function openSqlite(dbPath: string): Db {
   }
   const sdb = new DatabaseSync(dbPath)
   sqliteMigrate(sdb)
-  return {
+  // Serialise all access to this connection, including reads between awaits.
+  let tail: Promise<unknown> = Promise.resolve()
+  function enqueue<T>(job: () => Promise<T>): Promise<T> {
+    const task = tail.then(job)
+    tail = task.catch(() => undefined)
+    return task
+  }
+  const direct: Db = {
+    async transaction() { throw new Error('Nested transaction') },
     prepare(sql: string): Stmt {
       return {
         async get(...p: any[]) {
@@ -109,6 +118,29 @@ function openSqlite(dbPath: string): Db {
       sdb.close()
     },
   }
+  return {
+    prepare(sql) {
+      const q = direct.prepare(sql)
+      return {
+        get: (...args) => enqueue(() => q.get(...args)),
+        all: (...args) => enqueue(() => q.all(...args)),
+        run: (...args) => enqueue(() => q.run(...args)),
+      }
+    },
+    exec: sql => enqueue(() => direct.exec(sql)),
+    close: () => enqueue(() => direct.close()),
+    transaction: work => enqueue(async () => {
+      sdb.exec('BEGIN IMMEDIATE')
+      try {
+        const value = await work(direct)
+        sdb.exec('COMMIT')
+        return value
+      } catch (error) {
+        sdb.exec('ROLLBACK')
+        throw error
+      }
+    }),
+  }
 }
 
 /* ------------------------------------------------------------ neon backend */
@@ -123,7 +155,7 @@ function neonMigrate(pool: Pool): Promise<void> {
     ])
     const row = r.rows?.[0] as { value: string } | undefined
     if (!row) {
-      await pool.query('INSERT INTO schema_meta (key, value) VALUES ($1, $2)', [
+      await pool.query('INSERT INTO schema_meta (key, value) VALUES ($1, $2) ON CONFLICT (key) DO NOTHING', [
         'schema_version',
         String(SCHEMA_VERSION),
       ])
@@ -135,31 +167,48 @@ function neonMigrate(pool: Pool): Promise<void> {
   })()
 }
 
-function makeNeonDb(pool: Pool, ready: Promise<void>): Db {
+function makeNeonDb(pool: Pool, ready: Promise<void>, connection?: import('@neondatabase/serverless').PoolClient): Db {
+  const sqlClient = connection ?? pool
   return {
+    async transaction(work) {
+      if (connection) throw new Error('Nested transaction')
+      await ready
+      const client = await pool.connect()
+      try {
+        await client.query('BEGIN')
+        const value = await work(makeNeonDb(pool, ready, client))
+        await client.query('COMMIT')
+        return value
+      } catch (err) {
+        await client.query('ROLLBACK').catch(() => {})
+        throw err
+      } finally {
+        client.release()
+      }
+    },
     prepare(sql: string): Stmt {
       const psql = toPgPlaceholders(sql)
       return {
         async get(...p: any[]) {
           await ready
-          const r = await pool.query(psql, p)
+          const r = await sqlClient.query(psql, p)
           return r.rows?.[0] ?? undefined
         },
         async all(...p: any[]) {
           await ready
-          const r = await pool.query(psql, p)
+          const r = await sqlClient.query(psql, p)
           return r.rows ?? []
         },
         async run(...p: any[]) {
           await ready
-          const r = await pool.query(psql, p)
+          const r = await sqlClient.query(psql, p)
           return { changes: r.rowCount ?? 0 }
         },
       }
     },
     async exec(sql: string) {
       await ready
-      await pool.query(sql)
+      await sqlClient.query(sql)
     },
     async close() {
       await pool.end().catch(() => {})
@@ -179,11 +228,19 @@ export function getDb(dbPath?: string): Db {
   if (active) return active
 
   const conn = neonConnectionString()
+  if (conn && process.env.PILOT_LOCAL_ONLY === 'true') {
+    throw new Error('Local-only mode refuses Postgres. Clear DATABASE_URL and POSTGRES_URL.')
+  }
   if (conn) {
     if (!neonPool) {
       neonPool = new Pool({ connectionString: conn })
       neonReady = neonMigrate(neonPool).catch((err) => {
         // Allow a later call to retry migration after a transient failure.
+        const failed = neonPool
+        active = null
+        activePath = null
+        neonPool = null
+        void failed?.end().catch(() => {})
         neonReady = null
         throw err
       })

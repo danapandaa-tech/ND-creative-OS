@@ -177,8 +177,14 @@ export async function POST(request: NextRequest) {
           return NextResponse.json({ error: postResult.message }, { status: 400 })
         }
 
-        return NextResponse.json({ 
-          post: postResult?.post,
+        if (!postResult?.post?.id) {
+          return NextResponse.json({
+            code: 'unconfirmed',
+            error: 'Buffer did not confirm the post. Check your queue before retrying.',
+          }, { status: 502 })
+        }
+        return NextResponse.json({
+          post: postResult.post,
           success: true 
         })
       }

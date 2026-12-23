@@ -31,9 +31,10 @@ export interface IssuedResetToken {
  */
 export async function issuePasswordResetToken(
   db: Db,
-  userId: string
+  userId: string,
+  staged = false
 ): Promise<IssuedResetToken> {
-  await db
+  if (!staged) await db
     .prepare('UPDATE pilot_password_resets SET used_at = ? WHERE user_id = ? AND used_at IS NULL')
     .run(repo.nowIso(), userId)
 
@@ -44,13 +45,35 @@ export async function issuePasswordResetToken(
       `INSERT INTO pilot_password_resets (id, user_id, token_hash, created_at, expires_at)
      VALUES (?, ?, ?, ?, ?)`
     )
-    .run(randomUUID(), userId, sha256(token), repo.nowIso(), expiresAt)
+    .run(randomUUID(), userId, (staged ? 'pending:' : '') + sha256(token), repo.nowIso(), expiresAt)
   await repo.audit(db, {
     userId,
     action: 'password_reset.requested',
     detail: `expires ${expiresAt}`,
   })
   return { token, expiresAt }
+}
+
+/** A staged hash cannot redeem until the provider accepts the email. */
+export async function finishDelivery(db: Db, userId: string, token: string, sent: boolean) {
+  const hash = sha256(token)
+  const pending = 'pending:' + hash
+  await db.transaction(async tx => {
+    await tx.prepare('UPDATE users SET id = id WHERE id = ?').run(userId)
+    if (!sent) {
+      await tx.prepare('DELETE FROM pilot_password_resets WHERE user_id = ? AND token_hash = ?')
+        .run(userId, pending)
+      return
+    }
+    const changed = await tx.prepare(
+      'UPDATE pilot_password_resets SET token_hash = ? WHERE user_id = ? AND token_hash = ? AND used_at IS NULL'
+    ).run(hash, userId, pending)
+    if (changed.changes) {
+      await tx.prepare(
+        'UPDATE pilot_password_resets SET used_at = ? WHERE user_id = ? AND token_hash <> ? AND used_at IS NULL'
+      ).run(repo.nowIso(), userId, hash)
+    }
+  })
 }
 
 /** Count reset tokens issued for a user in the last hour (rate limit input). */

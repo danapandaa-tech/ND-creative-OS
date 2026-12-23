@@ -7,9 +7,7 @@
  * touches a model API key and never stores a user id in localStorage, so there
  * is nothing in the browser to tamper with.
  *
- * It also shows the server's model readiness, because "the model is not
- * configured" is the single most likely reason a brain dump produces nothing,
- * and it should be visible before the user types rather than after.
+ * Only authenticated screens show model readiness.
  */
 
 import { useState } from 'react'
@@ -21,7 +19,7 @@ import { Label } from '@/components/ui/label'
 import { usePilotStore } from '@/lib/stores'
 
 export function SignInScreen() {
-  const { signIn, register, model, loadError } = usePilotStore()
+  const { signIn, register, loadError } = usePilotStore()
 
   const [mode, setMode] = useState<'signin' | 'register'>('signin')
   const [email, setEmail] = useState('')
@@ -71,7 +69,8 @@ export function SignInScreen() {
           ? await register(email.trim(), password, displayName.trim() || undefined)
           : await signIn(email.trim(), password)
       if (!result.ok) setError(result.error ?? 'Something went wrong.')
-      // On success the store flips to 'authenticated' and app-shell swaps screens.
+    } catch {
+      setError('Connection interrupted. Your account may already exist. Try signing in again.')
     } finally {
       setBusy(false)
     }
@@ -263,8 +262,6 @@ export function SignInScreen() {
           </CardContent>
         </Card>
 
-        <ModelStatusCard />
-
         {loadError && (
           <p className="text-center text-xs text-muted-foreground">
             Server state could not be loaded: {loadError}
@@ -299,11 +296,8 @@ export function ModelStatusCard({ compact = false }: { compact?: boolean }) {
         <CardContent className="space-y-1 py-4">
           <div className="flex items-center gap-2 text-sm font-medium text-chart-3">
             <CheckCircle2 className="h-4 w-4" />
-            Model configured — real generations
+            {model.modelId === 'private-offline-fixture' ? 'Offline test · simulated responses' : 'AI configured'}
           </div>
-          <p className="font-mono text-xs text-muted-foreground">
-            {model.modelId} @ {model.baseUrl}
-          </p>
           <p className="text-xs text-muted-foreground">
             {model.local
               ? 'Local endpoint. No API key needed and nothing leaves this machine.'

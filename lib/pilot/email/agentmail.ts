@@ -46,6 +46,7 @@ export async function sendPasswordResetEmail(input: ResetEmailInput): Promise<Se
       `${AGENTMAIL_API_BASE}/inboxes/${encodeURIComponent(inboxId)}/messages/send`,
       {
         method: 'POST',
+        signal: AbortSignal.timeout(12000),
         headers: {
           Authorization: `Bearer ${apiKey.trim()}`,
           'Content-Type': 'application/json',

@@ -110,6 +110,7 @@ export function BrainDumpWorkspace() {
 
   const runTurn = useCallback(
     async (text: string, key: string, conversationId: string | null) => {
+      if (usePilotStore.getState().submitting) return
       const result = await submitTurn({ text, conversationId, idempotencyKey: key })
 
       // Any turn that reached the engine now has a conversation, including one
@@ -124,7 +125,7 @@ export function BrainDumpWorkspace() {
         pendingRetryRef.current = null
         setOutcome(result)
         // The draft became a stored message; the thread below shows it now.
-        if (result.kind === 'model_turn' || result.kind === 'directive') clearCurrentInput()
+        if (useBrainDumpStore.getState().currentInput.trim() === text) clearCurrentInput()
         return result
       }
 
@@ -135,6 +136,8 @@ export function BrainDumpWorkspace() {
           projectId: result.projectId,
           text,
         }
+      } else if (!result.status || result.status === 409 || result.status >= 500) {
+        pendingRetryRef.current = { text, key, conversationId, projectId: null }
       } else {
         pendingRetryRef.current = null
       }
@@ -147,7 +150,10 @@ export function BrainDumpWorkspace() {
   const handleSubmit = useCallback(async () => {
     const text = currentInput.trim()
     if (!text || submitting) return
-    await runTurn(text, newKey(), continuing ? activeConversationId : null)
+    const pending = pendingRetryRef.current
+    const target = continuing ? activeConversationId : null
+    const reuse = pending && pending.text === text && pending.conversationId === target
+    await runTurn(text, reuse ? pending.key : newKey(), target)
   }, [currentInput, submitting, runTurn, continuing, activeConversationId])
 
   const handleRetry = useCallback(async () => {
@@ -370,6 +376,9 @@ export function BrainDumpWorkspace() {
                 <CardContent className="flex items-start gap-2 py-4 text-sm text-destructive">
                   <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
                   <span>{rejected.error}</span>
+                  {pendingRetryRef.current && (
+                    <Button onClick={handleRetry} disabled={submitting}>Retry this thought</Button>
+                  )}
                 </CardContent>
               </Card>
             )}

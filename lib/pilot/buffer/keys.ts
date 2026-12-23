@@ -88,18 +88,11 @@ export async function setUserBufferKey(
 ): Promise<void> {
   const ciphertext = encryptBufferKey(apiKey)
   const now = new Date().toISOString()
-  const updated = await db
-    .prepare(
-      'UPDATE pilot_user_buffer_keys SET key_ciphertext = ?, updated_at = ? WHERE user_id = ?'
-    )
-    .run(ciphertext, now, userId)
-  if (updated.changes === 0) {
-    await db
-      .prepare(
-        'INSERT INTO pilot_user_buffer_keys (user_id, key_ciphertext, created_at, updated_at) VALUES (?, ?, ?, ?)'
-      )
-      .run(userId, ciphertext, now, now)
-  }
+  await db.prepare(
+    `INSERT INTO pilot_user_buffer_keys (user_id, key_ciphertext, created_at, updated_at)
+     VALUES (?, ?, ?, ?) ON CONFLICT (user_id) DO UPDATE SET
+     key_ciphertext = excluded.key_ciphertext, updated_at = excluded.updated_at`
+  ).run(userId, ciphertext, now, now)
 }
 
 /** Remove the stored key for a user. Returns true if a row was deleted. */

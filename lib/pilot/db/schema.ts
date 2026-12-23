@@ -21,6 +21,13 @@ CREATE TABLE IF NOT EXISTS schema_meta (
   value TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS pilot_request_limits (
+  bucket TEXT PRIMARY KEY,
+  expires_at TEXT NOT NULL,
+  attempts INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_request_expiry ON pilot_request_limits(expires_at);
+
 -- Pilot accounts. Deliberately separate from any personal Hermes/Neon data.
 CREATE TABLE IF NOT EXISTS users (
   id            TEXT PRIMARY KEY,

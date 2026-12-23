@@ -110,7 +110,7 @@ export interface ModelTurnFailure {
 
 export interface InvalidTurn {
   ok: false
-  kind: 'invalid_input' | 'not_found'
+  kind: 'invalid_input' | 'not_found' | 'in_progress'
   message: string
 }
 
@@ -136,53 +136,69 @@ export async function submitTurn(db: Db, input: SubmitTurnInput): Promise<Submit
   const directive = detectDirective(text)
   if (directive) return handleDirective(db, input, text, directive)
 
-  const resolved = await resolveTarget(db, input)
-  // Truthiness, not `'error' in resolved`: the success branch declares
-  // `error?: undefined`, so an `in` check narrows to `SubmitTurnResult | undefined`.
-  if (resolved.error) return resolved.error
-
-  const { conversation, project } = resolved
-  const userId = input.userId
-  const channel = input.channel
+  const { userId, channel } = input
   const config = input.modelConfig ?? readModelConfig()
-  const runKey = buildRunKey(userId, text, input.idempotencyKey, conversation.id)
+  // Serialise only the reservation, never the provider request. Postgres
+  // takes a row lock and SQLite already has an immediate write transaction.
+  const reservation = await db.transaction(async db => {
+    await db.prepare('UPDATE users SET id = id WHERE id = ?').run(userId)
+    const runKey = buildRunKey(userId, text, input.idempotencyKey, input.conversationId ?? '')
+    const prior = await repo.getModelRunByKey(db, userId, runKey)
+    const original = prior && await repo.getMessageByKey(db, userId, runKey + ':user')
+    if (prior && (!original || original.content !== text ||
+        (input.conversationId && input.conversationId !== original.conversationId))) {
+      return { result: { ok: false, kind: 'invalid_input', message: 'This request belongs to a different message.' } as InvalidTurn }
+    }
+    const resolved = await resolveTarget(db, original
+      ? { ...input, conversationId: original.conversationId, projectId: null }
+      : input)
+    if (resolved.error) return { result: resolved.error }
+    const { conversation, project } = resolved
+    if (original && input.projectId && input.projectId !== conversation.projectId) {
+      return { result: { ok: false, kind: 'invalid_input', message: 'This request belongs to a different project.' } as InvalidTurn }
+    }
+    if (prior?.status === 'succeeded' && prior.responseText) {
+      return { result: await replayTurn(db, userId, runKey, prior, conversation, project, channel) }
+    }
+    if (prior?.status === 'pending' &&
+        Date.now() - Date.parse(prior.createdAt) < Math.max(180000, config.timeoutMs + 60000)) {
+      return { result: { ok: false, kind: 'in_progress', message: 'Still working on this thought. Check again in a moment.' } as InvalidTurn }
+    }
 
-  // A previously succeeded run is replayed, never re-executed.
-  const prior = await repo.getModelRunByKey(db, userId, runKey)
-  if (prior && prior.status === 'succeeded' && prior.responseText) {
-    return replayTurn(db, userId, runKey, prior, conversation, project, channel)
-  }
+    const { message: userMessage } = await repo.appendMessage(db, {
+      userId,
+      conversationId: conversation.id,
+      role: 'user',
+      content: text,
+      source: channel,
+      idempotencyKey: `${runKey}:user`,
+    })
 
-  const { message: userMessage } = await repo.appendMessage(db, {
-    userId,
-    conversationId: conversation.id,
-    role: 'user',
-    content: text,
-    source: channel,
-    idempotencyKey: `${runKey}:user`,
+    let run: Awaited<ReturnType<typeof repo.createModelRun>>
+    if (prior) {
+      await repo.resetModelRun(db, prior.id)
+      run = prior
+    } else {
+      run = await repo.createModelRun(db, {
+        userId,
+        conversationId: conversation.id,
+        idempotencyKey: runKey,
+        purpose: 'brain_dump_turn',
+        provider: config.provider,
+        model: config.modelId || null,
+        endpoint: config.baseUrl || null,
+      })
+    }
+
+    return { conversation, project, runKey, userMessage, run }
   })
-
+  if (reservation.result) return reservation.result
+  const { conversation, project, runKey, userMessage, run } = reservation
   // Context is built with the new message excluded, because buildTurnMessages
   // appends it separately and a retry must not duplicate it in the prompt.
   const ctx = await promptContextForConversation(db, userId, conversation.id)
   ctx.history = ctx.history.filter((m) => m.id !== userMessage.id)
   const messages = buildTurnMessages(ctx, text)
-
-  let run: Awaited<ReturnType<typeof repo.createModelRun>>
-  if (prior) {
-    await repo.resetModelRun(db, prior.id)
-    run = prior
-  } else {
-    run = await repo.createModelRun(db, {
-      userId,
-      conversationId: conversation.id,
-      idempotencyKey: runKey,
-      purpose: 'brain_dump_turn',
-      provider: config.provider,
-      model: config.modelId || null,
-      endpoint: config.baseUrl || null,
-    })
-  }
 
   const outcome = await callModel(messages, config)
 
@@ -232,30 +248,31 @@ export async function submitTurn(db: Db, input: SubmitTurnInput): Promise<Submit
     }
   }
 
-  // Record the successful completion before writing derived rows, so a crash
-  // mid-write leaves a replayable run rather than a lost model answer.
-  await repo.completeModelRun(db, run.id, {
-    responseText: outcome.text,
-    latencyMs: outcome.latencyMs,
-    provider: outcome.provider,
-    model: outcome.modelId,
-  })
+  // Commit the answer, run status and derived rows together.
+  return db.transaction(async db => {
+    await repo.completeModelRun(db, run.id, {
+      responseText: outcome.text,
+      latencyMs: outcome.latencyMs,
+      provider: outcome.provider,
+      model: outcome.modelId,
+    })
 
-  const persisted = await persistTurn(db, {
-    userId,
-    runKey,
-    conversation,
-    project,
-    turn,
-    channel,
-    userMessageId: userMessage.id,
-    provider: outcome.provider,
-    model: outcome.modelId,
-    latencyMs: outcome.latencyMs,
-    runId: run.id,
-    deduplicated: false,
+    const persisted = await persistTurn(db, {
+      userId,
+      runKey,
+      conversation,
+      project,
+      turn,
+      channel,
+      userMessageId: userMessage.id,
+      provider: outcome.provider,
+      model: outcome.modelId,
+      latencyMs: outcome.latencyMs,
+      runId: run.id,
+      deduplicated: false,
+    })
+    return persisted
   })
-  return persisted
 }
 
 /* ------------------------------------------------------------ persistence */

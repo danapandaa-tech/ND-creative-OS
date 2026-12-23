@@ -1057,10 +1057,10 @@ export async function resetModelRun(db: Db, runId: string): Promise<void> {
   await db
     .prepare(
       `UPDATE model_runs SET status = 'pending', error_code = NULL, error_message = NULL,
-       completed_at = NULL
+       completed_at = NULL, created_at = ?
      WHERE id = ?`
     )
-    .run(runId)
+    .run(nowIso(), runId)
 }
 
 /** Fetch a stored message by its idempotency key, used when replaying a turn. */
