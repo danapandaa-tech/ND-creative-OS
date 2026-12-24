@@ -47,6 +47,8 @@ import {
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { ModelStatusCard } from './sign-in'
+import { NextActionPanel, smallerRequest } from '@/components/next-action'
+import { PlanStatus, TrialEndedCard } from './upgrade'
 
 /** A turn that failed, plus the key needed to retry it without duplicating. */
 interface PendingRetry {
@@ -85,6 +87,7 @@ export function BrainDumpWorkspace() {
    * conversationId, which is what makes the engine create a fresh project.
    */
   const [composingNew, setComposingNew] = useState(false)
+  const resultsRef = useRef<HTMLDivElement>(null)
   /** Held in a ref, not state: a retry must reuse the exact key that failed. */
   const pendingRetryRef = useRef<PendingRetry | null>(null)
 
@@ -108,6 +111,13 @@ export function BrainDumpWorkspace() {
     return () => clearInterval(id)
   }, [submitting])
 
+  // Below lg the panels stack, so an answer would land off screen, unseen.
+  useEffect(() => {
+    if (outcome && !window.matchMedia('(min-width: 1024px)').matches) {
+      resultsRef.current?.scrollIntoView({ block: 'start' })
+    }
+  }, [outcome])
+
   const runTurn = useCallback(
     async (text: string, key: string, conversationId: string | null) => {
       if (usePilotStore.getState().submitting) return
@@ -129,13 +139,16 @@ export function BrainDumpWorkspace() {
         return result
       }
 
-      if (result.kind === 'model_failure') {
+      if (result.kind === 'model_failure' || result.kind === 'trial_ended') {
         pendingRetryRef.current = {
           key,
           conversationId: result.conversationId,
           projectId: result.projectId,
           text,
         }
+        // Saved to the thread already, so the box is free for the next thought.
+        if (result.kind === 'trial_ended' &&
+            useBrainDumpStore.getState().currentInput.trim() === text) clearCurrentInput()
       } else if (!result.status || result.status === 409 || result.status >= 500) {
         pendingRetryRef.current = { text, key, conversationId, projectId: null }
       } else {
@@ -187,6 +200,7 @@ export function BrainDumpWorkspace() {
 
   const failure = outcome && !outcome.ok && outcome.kind === 'model_failure' ? outcome : null
   const rejected = outcome && !outcome.ok && outcome.kind === 'rejected' ? outcome : null
+  const trialEnded = outcome && !outcome.ok && outcome.kind === 'trial_ended' ? outcome : null
   const directive = outcome?.ok && outcome.kind === 'directive' ? outcome : null
   const turn = outcome?.ok && outcome.kind === 'model_turn' ? outcome : null
 
@@ -195,10 +209,10 @@ export function BrainDumpWorkspace() {
   const restored = !outcome && !composingNew && Boolean(lastAssistant)
 
   return (
-    <div className={cn('min-h-screen', focusMode ? 'p-4' : 'p-6 lg:p-8')}>
+    <div className={cn('min-h-screen', focusMode ? 'p-4' : 'p-4 md:p-6 lg:p-8')}>
       <div className="mx-auto max-w-7xl">
         {/* Header */}
-        <header className="mb-6 flex items-start justify-between gap-4">
+        <header className="mb-6 flex flex-col items-start justify-between gap-4 md:flex-row">
           <div>
             <h1 className="text-2xl font-bold tracking-tight text-foreground">Brain Dump</h1>
             <p className="text-muted-foreground">
@@ -233,7 +247,8 @@ export function BrainDumpWorkspace() {
               variant="ghost"
               size="sm"
               onClick={toggleFocusMode}
-              className="text-muted-foreground"
+              aria-label={focusMode ? 'Leave focus mode' : 'Focus mode'}
+              className="hidden text-muted-foreground md:inline-flex"
             >
               {focusMode ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
             </Button>
@@ -243,7 +258,7 @@ export function BrainDumpWorkspace() {
         {/* Main Split Layout */}
         <div className="grid gap-6 lg:grid-cols-2">
           {/* Left Panel - Input */}
-          <Card className="bg-card border-border h-fit lg:sticky lg:top-6">
+          <Card className="bg-card border-border h-fit min-w-0 lg:sticky lg:top-6">
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
                 <Sparkles className="h-5 w-5 text-primary" />
@@ -264,7 +279,7 @@ export function BrainDumpWorkspace() {
                 }
                 value={currentInput}
                 onChange={(e) => setCurrentInput(e.target.value)}
-                className="min-h-[300px] resize-none bg-secondary/50 border-border focus:border-primary"
+                className="min-h-[160px] resize-none md:min-h-[300px] bg-secondary/50 border-border focus:border-primary"
                 disabled={submitting}
               />
 
@@ -286,6 +301,8 @@ export function BrainDumpWorkspace() {
                   )}
                 </Button>
               </div>
+
+              <PlanStatus />
 
               {/* Waiting indicator */}
               {submitting && (
@@ -335,12 +352,14 @@ export function BrainDumpWorkspace() {
                 </Button>
               </div>
 
-              <ModelStatusCard compact />
+              <div className={cn(model?.configured && 'hidden md:block')}>
+                <ModelStatusCard compact />
+              </div>
             </CardContent>
           </Card>
 
           {/* Right Panel - Outputs */}
-          <div className="space-y-4">
+          <div ref={resultsRef} className="min-w-0 scroll-mt-4 space-y-4">
             {failure && (
               <Card className="bg-card border-destructive/40">
                 <CardHeader className="pb-3">
@@ -371,6 +390,15 @@ export function BrainDumpWorkspace() {
               </Card>
             )}
 
+            {trialEnded && (
+              <TrialEndedCard
+                key={visibleMessages.at(-1)?.id}
+                message={trialEnded.error}
+                onRetry={handleRetry}
+                busy={submitting}
+              />
+            )}
+
             {rejected && (
               <Card className="bg-card border-destructive/40">
                 <CardContent className="flex items-start gap-2 py-4 text-sm text-destructive">
@@ -381,6 +409,15 @@ export function BrainDumpWorkspace() {
                   )}
                 </CardContent>
               </Card>
+            )}
+
+            {!composingNew && (
+              <NextActionPanel
+                action={latestAction}
+                onSmaller={(action) =>
+                  void runTurn(smallerRequest(action), newKey(), action.conversationId)
+                }
+              />
             )}
 
             {turn && (
@@ -421,13 +458,11 @@ export function BrainDumpWorkspace() {
                     <CardContent>
                       <p className="text-sm text-foreground">{turn.turn.question}</p>
                       <p className="mt-2 text-xs text-muted-foreground">
-                        Answer in the box on the left — it continues this same conversation.
+                        Answer in the brain dump box. It continues this same conversation.
                       </p>
                     </CardContent>
                   </Card>
                 )}
-
-                {turn.nextAction && <NextActionCard action={turn.nextAction} />}
 
                 {turn.turn.observedFacts.length > 0 && (
                   <FactsCard facts={turn.turn.observedFacts} onCopy={copyToClipboard} copiedId={copiedId} />
@@ -485,8 +520,6 @@ export function BrainDumpWorkspace() {
                 </CardContent>
               </Card>
             )}
-
-            {restored && latestAction && <NextActionCard action={latestAction} />}
 
             {/* Thread */}
             {visibleMessages.length > 0 && (
@@ -577,33 +610,6 @@ export function BrainDumpWorkspace() {
         </div>
       </div>
     </div>
-  )
-}
-
-function NextActionCard({
-  action,
-}: {
-  action: { title: string; detail?: string | null; status?: string }
-}) {
-  return (
-    <Card className="bg-card border-chart-3/30">
-      <CardHeader className="pb-3">
-        <CardTitle className="flex items-center gap-2 text-lg">
-          <ArrowRight className="h-5 w-5 text-chart-3" />
-          Your one next action
-        </CardTitle>
-        <CardDescription>Just the next step. Not a list.</CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-2">
-        <p className="text-sm font-medium text-foreground">{action.title}</p>
-        {action.detail && <p className="text-sm text-muted-foreground">{action.detail}</p>}
-        {action.status && (
-          <Badge variant="outline" className="border-border font-mono text-[11px]">
-            {action.status}
-          </Badge>
-        )}
-      </CardContent>
-    </Card>
   )
 }
 

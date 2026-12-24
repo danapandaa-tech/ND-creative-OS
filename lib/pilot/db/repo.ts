@@ -614,6 +614,12 @@ export async function getAction(
   return row ? mapAction(row) : null
 }
 
+/** A newer step in the same conversation replaces the earlier ones. */
+const NOT_SUPERSEDED = `NOT EXISTS (
+  SELECT 1 FROM next_actions newer
+  WHERE newer.conversation_id = next_actions.conversation_id AND newer.created_at > next_actions.created_at)`
+
+/** Unfinished next actions, newest first, at most one per conversation. */
 export async function listOpenActions(
   db: Db,
   userId: string,
@@ -624,14 +630,14 @@ export async function listOpenActions(
     ? ((await db
         .prepare(
           `SELECT * FROM next_actions
-           WHERE user_id = ? AND project_id = ? AND status IN ('proposed','accepted')
+           WHERE user_id = ? AND project_id = ? AND status IN ('proposed','accepted') AND ${NOT_SUPERSEDED}
            ORDER BY created_at DESC LIMIT ?`
         )
         .all(userId, projectId, limit)) as any[])
     : ((await db
         .prepare(
           `SELECT * FROM next_actions
-           WHERE user_id = ? AND status IN ('proposed','accepted')
+           WHERE user_id = ? AND status IN ('proposed','accepted') AND ${NOT_SUPERSEDED}
            ORDER BY created_at DESC LIMIT ?`
         )
         .all(userId, limit)) as any[])

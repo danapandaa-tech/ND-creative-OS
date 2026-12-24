@@ -44,6 +44,7 @@ import {
   buildReentryCard,
   detectDirective,
   findResumeTarget,
+  isOpen,
   renderReentryCard,
   type Directive,
 } from './directives.ts'
@@ -157,18 +158,17 @@ export async function submitTurn(db: Db, input: SubmitTurnInput): Promise<Submit
     await db.prepare('UPDATE users SET id = id WHERE id = ?').run(userId)
     const runKey = buildRunKey(userId, text, input.idempotencyKey, input.conversationId ?? '')
     const prior = await repo.getModelRunByKey(db, userId, runKey)
-    const original = prior && await repo.getMessageByKey(db, userId, runKey + ':user')
-    if (prior && (!original || original.content !== text ||
-        (input.conversationId && input.conversationId !== original.conversationId))) {
+    // Stored without a run when the trial had ended, so look for it either way.
+    const original = await repo.getMessageByKey(db, userId, runKey + ':user')
+    if ((prior && !original) || (original && (original.content !== text ||
+        (input.conversationId && input.conversationId !== original.conversationId)))) {
       return { result: { ok: false, kind: 'invalid_input', message: 'This request belongs to a different message.' } as InvalidTurn }
     }
     const replayable = prior?.status === 'succeeded' && prior.responseText
     const inFlight = prior?.status === 'pending' &&
       Date.now() - Date.parse(prior.createdAt) < holdMsFor(config.timeoutMs)
-    // Only a request that will call the model needs an allowance. Checked before
-    // resolveTarget so a refused brain dump leaves no empty project behind.
+    // Only a request that will call the model needs an allowance.
     const grant = replayable || inFlight ? null : await authorizeGeneration(db, userId)
-    if (grant && !grant.ok) return { result: grant }
 
     const resolved = await resolveTarget(db, original
       ? { ...input, conversationId: original.conversationId, projectId: null }
@@ -193,6 +193,18 @@ export async function submitTurn(db: Db, input: SubmitTurnInput): Promise<Submit
       source: channel,
       idempotencyKey: `${runKey}:user`,
     })
+    // Refused only once the words are stored: a thought is never lost to a limit.
+    // The same key gets an answer later, without storing the message twice.
+    if (!grant.ok) {
+      return {
+        result: {
+          ...grant,
+          message: `Your thought is saved. ${grant.message}`,
+          conversationId: conversation.id,
+          projectId: project?.id ?? null,
+        },
+      }
+    }
 
     let run: Awaited<ReturnType<typeof repo.createModelRun>>
     if (prior) {
@@ -579,7 +591,9 @@ async function handleDirective(
       text:
         directive === 'where_was_i'
           ? 'You have not started a brain dump yet, so there is nothing to resume. Paste what is on your mind and I will pick it apart with you.'
-          : 'Nothing is open to save yet. Start a brain dump first.',
+          : directive === 'mark_done'
+            ? 'There is no open next action to tick off yet.'
+            : 'Nothing is open to save yet. Start a brain dump first.',
       card: null,
     }
   }
@@ -609,6 +623,16 @@ async function handleDirective(
       reply = card ? renderReentryCard(card) : 'This conversation has nothing recorded yet.'
       break
     }
+    case 'mark_done': {
+      const action = await repo.latestActionForConversation(db, userId, conversation.id)
+      if (action && isOpen(action)) {
+        await repo.setActionStatus(db, userId, action.id, 'done')
+        reply = `Done. Nice one: ${action.title}`
+      } else {
+        reply = 'There is no open next action here to tick off.'
+      }
+      break
+    }
     case 'list_projects': {
       const projects = await repo.listProjects(db, userId)
       reply =
@@ -622,10 +646,9 @@ async function handleDirective(
         'Creator OS pilot — what you can do here:',
         '• Paste a brain dump. You get a short interpretation, at most one question, and one next action.',
         '• Reply to keep the same conversation going.',
+        '• "done" ticks off your next action. It is free.',
         '• "save for later" parks this conversation.',
         '• "where was I?" brings you back to the exact point you left.',
-        '• Etsy listings and inventory are out of scope for this pilot.',
-        '• Social publishing is a later milestone — nothing gets posted from here.',
       ].join('\n')
       break
     }
@@ -821,7 +844,7 @@ export async function attachProject(
 
 export async function markActionStatus(
   db: Db,
-  input: { userId: string; actionId: string; status: 'accepted' | 'done' | 'discarded' }
+  input: { userId: string; actionId: string; status: 'proposed' | 'accepted' | 'done' | 'discarded' }
 ): Promise<{ ok: boolean } | InvalidTurn> {
   const done = await repo.setActionStatus(db, input.userId, input.actionId, input.status)
   if (!done) return notFound('next action')
