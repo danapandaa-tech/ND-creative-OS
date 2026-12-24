@@ -2,21 +2,12 @@ import { NextRequest, NextResponse } from 'next/server'
 import { getDb } from '@/lib/pilot/db/client.ts'
 import { requireUser } from '@/lib/pilot/web/session.ts'
 import { getUserBufferKey } from '@/lib/pilot/buffer/keys.ts'
+import { publishingEnabled } from '@/lib/pilot/publishing.ts'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 const BUFFER_API_URL = 'https://api.buffer.com'
-
-/**
- * Publishing is OFF unless the operator explicitly turns it on in the server
- * environment. This route really can create a Buffer post, and the pilot rule is
- * that nothing gets published while it is being tested, so the default has to be
- * a refusal rather than a working call.
- */
-function publishingEnabled(): boolean {
-  return (process.env.PILOT_PUBLISHING_ENABLED || '').trim().toLowerCase() === 'true'
-}
 
 // Buffer's API requires channels(input: { organizationId }) — resolve the
 // key's organization first, then query that organization's channels.

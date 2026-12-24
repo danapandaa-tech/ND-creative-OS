@@ -23,11 +23,27 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { useBufferStore, usePilotStore, useUIStore } from '@/lib/stores'
+import type { Access } from '@/lib/pilot/billing/access.ts'
+import { AutomationPanel } from './automation-panel'
+
+function planSummary(access: Access): string {
+  const credits = `${access.credits} credit${access.credits === 1 ? '' : 's'}`
+  if (access.premium) return 'Premium: unlimited generations.'
+  const { used, limit, endsAt } = access.trial
+  if (!access.reason) {
+    const until = endsAt ? `, until ${new Date(endsAt).toLocaleString()}` : ', for 5 days from your first one'
+    const after = access.credits > 0 ? ` Then ${credits}.` : ''
+    return `Free trial: ${limit - used} of ${limit} generations left${until}.${after}`
+  }
+  if (access.credits > 0) return `${credits} left. Each generation uses one.`
+  return 'Your free trial has ended. Everything you saved is still here to read.'
+}
 
 export function SettingsScreen() {
   const model = usePilotStore((s) => s.model)
   const recentModelRuns = usePilotStore((s) => s.recentModelRuns)
   const user = usePilotStore((s) => s.user)
+  const access = usePilotStore((s) => s.access)
   const { providerSettings, updateProviderSettings } = useUIStore()
   const bufferKey = useBufferStore((s) => s.apiKey)
 
@@ -43,6 +59,12 @@ export function SettingsScreen() {
   const [bufferChannels, setBufferChannels] = useState<
     { id: string; name: string; service: string }[]
   >([])
+
+  // Usage moves on other screens, so read it again on the way in.
+  useEffect(() => {
+    const { refresh, activeConversationId } = usePilotStore.getState()
+    void refresh(activeConversationId)
+  }, [])
 
   useEffect(() => {
     fetch('/api/buffer/key')
@@ -201,6 +223,7 @@ export function SettingsScreen() {
           </CardDescription>
         </CardHeader>
         <CardContent>
+          {access && <p className="mb-4 text-sm font-medium">{planSummary(access)}</p>}
           <Button asChild className="gap-2">
             <a
               href="https://buy.stripe.com/cNi00c9po21YbwGgaq7N604"
@@ -319,6 +342,8 @@ export function SettingsScreen() {
           )}
         </CardContent>
       </Card>
+
+      <AutomationPanel />
 
       {/* Browser key purge */}
       <Card className={storedKeys.length ? 'bg-card border-destructive/40' : 'bg-card border-border'}>

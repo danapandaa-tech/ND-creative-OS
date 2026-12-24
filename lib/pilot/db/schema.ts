@@ -332,4 +332,72 @@ CREATE TABLE IF NOT EXISTS stripe_unmatched (
 
 CREATE INDEX IF NOT EXISTS idx_stripe_unmatched_created
   ON stripe_unmatched(created_at DESC);
+
+-- One row per generation that was allowed to start: which allowance pays for it
+-- and whether it was charged. Trial usage and the trial start date are derived
+-- from the settled rows. run_id has no foreign key on purpose, so deleting a
+-- conversation cannot hand back trial generations. Additive, as above.
+-- source: 'premium' | 'trial' | 'credit'
+-- status: 'reserved' | 'settled' | 'released'
+CREATE TABLE IF NOT EXISTS pilot_generation_charges (
+  run_id     TEXT PRIMARY KEY,
+  user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  source     TEXT NOT NULL,
+  status     TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  settled_at TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_generation_charges_user
+  ON pilot_generation_charges(user_id, status);
+
+-- Scheduled posting through Composio. A schedule is an ordered queue of drafts
+-- its owner picked; each due day publishes the next one. Days are UTC calendar
+-- dates (YYYY-MM-DD) because the runner is a daily cron.
+-- cadence: 'once' | 'daily' | 'weekly'
+-- status:  'active' | 'paused' | 'completed' | 'deleted'
+CREATE TABLE IF NOT EXISTS pilot_automation_schedules (
+  id             TEXT PRIMARY KEY,
+  user_id        TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  channel        TEXT NOT NULL,
+  cadence        TEXT NOT NULL,
+  draft_ids_json TEXT NOT NULL,
+  next_run_on    TEXT NOT NULL,
+  status         TEXT NOT NULL DEFAULT 'active',
+  failure_streak INTEGER NOT NULL DEFAULT 0,
+  last_error     TEXT,
+  created_at     TEXT NOT NULL,
+  updated_at     TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_automation_schedules_due
+  ON pilot_automation_schedules(status, next_run_on);
+CREATE INDEX IF NOT EXISTS idx_automation_schedules_user
+  ON pilot_automation_schedules(user_id, created_at DESC);
+
+-- Run history, and the idempotency guard. uq_automation_runs_slot makes a
+-- schedule run at most once per day however often the cron fires, and
+-- uq_automation_runs_draft makes a draft that was posted (or may have been)
+-- impossible to post again.
+-- status: 'running' | 'succeeded' | 'failed' | 'unknown' | 'missed'
+CREATE TABLE IF NOT EXISTS pilot_automation_runs (
+  id          TEXT PRIMARY KEY,
+  schedule_id TEXT NOT NULL REFERENCES pilot_automation_schedules(id) ON DELETE CASCADE,
+  user_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  run_on      TEXT NOT NULL,
+  draft_id    TEXT,
+  status      TEXT NOT NULL,
+  error       TEXT,
+  started_at  TEXT NOT NULL,
+  finished_at TEXT
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_automation_runs_slot
+  ON pilot_automation_runs(schedule_id, run_on);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_automation_runs_draft
+  ON pilot_automation_runs(draft_id)
+  WHERE draft_id IS NOT NULL AND status IN ('running', 'succeeded', 'unknown');
+CREATE INDEX IF NOT EXISTS idx_automation_runs_user
+  ON pilot_automation_runs(user_id, started_at DESC);
 `

@@ -25,6 +25,14 @@
  */
 import { randomUUID } from 'node:crypto'
 import type { Db } from '../db/client.ts'
+import {
+  authorizeGeneration,
+  holdMsFor,
+  releaseGeneration,
+  reserveGeneration,
+  settleGeneration,
+  type TrialEnded,
+} from '../billing/access.ts'
 import * as repo from '../db/repo.ts'
 import {
   callModel,
@@ -211,7 +219,7 @@ export interface DraftsInvalid {
   message: string
 }
 
-export type GenerateDraftsResult = DraftsSuccess | DraftsModelFailure | DraftsInvalid
+export type GenerateDraftsResult = DraftsSuccess | DraftsModelFailure | DraftsInvalid | TrialEnded
 
 /* ------------------------------------------------------------ prompt build */
 
@@ -491,19 +499,34 @@ export async function generateDrafts(
   const messages = buildDraftMessages(ctx, kind, channels, brief || null)
   const callOptions: CallOptions = { maxTokens: draftTokenBudget(kind) }
 
-  const run = await repo.createModelRun(db, {
-    userId: input.userId,
-    conversationId: ctxRecord.activeConversation?.id ?? null,
-    idempotencyKey: runKey,
-    purpose: kind === 'offer' ? 'offer_drafts' : 'social_drafts',
-    provider: config.provider,
-    model: config.modelId || null,
-    endpoint: config.baseUrl || null,
+  // One call is one generation, however many channels it writes for.
+  const started = await db.transaction(async (tx) => {
+    const grant = await authorizeGeneration(tx, input.userId)
+    if (!grant.ok) return grant
+    const run = await repo.createModelRun(tx, {
+      userId: input.userId,
+      conversationId: ctxRecord.activeConversation?.id ?? null,
+      idempotencyKey: runKey,
+      purpose: kind === 'offer' ? 'offer_drafts' : 'social_drafts',
+      provider: config.provider,
+      model: config.modelId || null,
+      endpoint: config.baseUrl || null,
+    })
+    await reserveGeneration(tx, {
+      userId: input.userId,
+      runId: run.id,
+      source: grant.source,
+      holdMs: holdMsFor(config.timeoutMs),
+    })
+    return { ok: true as const, run }
   })
+  if (!started.ok) return started
+  const { run } = started
 
   const outcome = await callModel(messages, config, callOptions)
 
   if (!outcome.ok) {
+    await releaseGeneration(db, run.id)
     await repo.failModelRun(db, run.id, { errorCode: outcome.code, errorMessage: outcome.message })
     await repo.audit(db, {
       userId: input.userId,
@@ -538,6 +561,7 @@ export async function generateDrafts(
       model: outcome.modelId,
       retryable: true,
     }
+    await releaseGeneration(db, run.id)
     await repo.failModelRun(db, run.id, {
       errorCode: failure.code,
       errorMessage: failure.message,
@@ -565,21 +589,27 @@ export async function generateDrafts(
     model: outcome.modelId,
   })
 
-  const drafts = await Promise.all(
-    normalized.map((draft) =>
-      repo.createContentDraft(db, {
-        userId: input.userId,
-        projectId: ctxRecord.project.id,
-        kind,
-        channel: draft.channel,
-        title: draft.title,
-        body: draft.body,
-        payload: draft.payload,
-        source,
-        model: outcome.modelId,
-      })
-    )
-  )
+  // The charge commits with the drafts, so nobody pays for rows they never got.
+  const drafts = await db.transaction(async (tx) => {
+    await settleGeneration(tx, input.userId, run.id)
+    const saved: ContentDraft[] = []
+    for (const draft of normalized) {
+      saved.push(
+        await repo.createContentDraft(tx, {
+          userId: input.userId,
+          projectId: ctxRecord.project.id,
+          kind,
+          channel: draft.channel,
+          title: draft.title,
+          body: draft.body,
+          payload: draft.payload,
+          source,
+          model: outcome.modelId,
+        })
+      )
+    }
+    return saved
+  })
 
   await repo.audit(db, {
     userId: input.userId,

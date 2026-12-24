@@ -33,7 +33,7 @@ export async function GET(request: Request) {
 
   return NextResponse.json({
     ok: true,
-    drafts: listDrafts(getDb(), auth.userId, { kind, projectId }),
+    drafts: await listDrafts(getDb(), auth.userId, { kind, projectId }),
     channels: { social: SOCIAL_CHANNELS, offer: OFFER_CHANNELS },
   })
 }
@@ -81,7 +81,14 @@ export async function POST(request: Request) {
     }
     // `no_context` is a 409: the request was well formed, but the pilot has
     // nothing stored to write from yet, and the message says what to do.
-    const status = result.kind === 'not_found' ? 404 : result.kind === 'no_context' ? 409 : 400
+    const status =
+      result.kind === 'trial_ended'
+        ? 402
+        : result.kind === 'not_found'
+          ? 404
+          : result.kind === 'no_context'
+            ? 409
+            : 400
     return NextResponse.json({ ok: false, kind: result.kind, error: result.message }, { status })
   }
 

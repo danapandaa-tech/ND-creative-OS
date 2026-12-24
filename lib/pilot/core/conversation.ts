@@ -19,6 +19,14 @@
  */
 import { createHash, randomUUID } from 'node:crypto'
 import type { Db } from '../db/client.ts'
+import {
+  authorizeGeneration,
+  holdMsFor,
+  releaseGeneration,
+  reserveGeneration,
+  settleGeneration,
+  type TrialEnded,
+} from '../billing/access.ts'
 import * as repo from '../db/repo.ts'
 import { callModel, parseTurnResponse, readModelConfig, type ModelConfig } from '../model/index.ts'
 import type {
@@ -114,7 +122,12 @@ export interface InvalidTurn {
   message: string
 }
 
-export type SubmitTurnResult = TurnSuccess | DirectiveSuccess | ModelTurnFailure | InvalidTurn
+export type SubmitTurnResult =
+  | TurnSuccess
+  | DirectiveSuccess
+  | ModelTurnFailure
+  | InvalidTurn
+  | TrialEnded
 
 /* ------------------------------------------------------------- entry point */
 
@@ -149,6 +162,14 @@ export async function submitTurn(db: Db, input: SubmitTurnInput): Promise<Submit
         (input.conversationId && input.conversationId !== original.conversationId))) {
       return { result: { ok: false, kind: 'invalid_input', message: 'This request belongs to a different message.' } as InvalidTurn }
     }
+    const replayable = prior?.status === 'succeeded' && prior.responseText
+    const inFlight = prior?.status === 'pending' &&
+      Date.now() - Date.parse(prior.createdAt) < holdMsFor(config.timeoutMs)
+    // Only a request that will call the model needs an allowance. Checked before
+    // resolveTarget so a refused brain dump leaves no empty project behind.
+    const grant = replayable || inFlight ? null : await authorizeGeneration(db, userId)
+    if (grant && !grant.ok) return { result: grant }
+
     const resolved = await resolveTarget(db, original
       ? { ...input, conversationId: original.conversationId, projectId: null }
       : input)
@@ -157,11 +178,10 @@ export async function submitTurn(db: Db, input: SubmitTurnInput): Promise<Submit
     if (original && input.projectId && input.projectId !== conversation.projectId) {
       return { result: { ok: false, kind: 'invalid_input', message: 'This request belongs to a different project.' } as InvalidTurn }
     }
-    if (prior?.status === 'succeeded' && prior.responseText) {
+    if (prior && replayable) {
       return { result: await replayTurn(db, userId, runKey, prior, conversation, project, channel) }
     }
-    if (prior?.status === 'pending' &&
-        Date.now() - Date.parse(prior.createdAt) < Math.max(180000, config.timeoutMs + 60000)) {
+    if (inFlight || !grant) {
       return { result: { ok: false, kind: 'in_progress', message: 'Still working on this thought. Check again in a moment.' } as InvalidTurn }
     }
 
@@ -190,6 +210,12 @@ export async function submitTurn(db: Db, input: SubmitTurnInput): Promise<Submit
       })
     }
 
+    await reserveGeneration(db, {
+      userId,
+      runId: run.id,
+      source: grant.source,
+      holdMs: holdMsFor(config.timeoutMs),
+    })
     return { conversation, project, runKey, userMessage, run }
   })
   if (reservation.result) return reservation.result
@@ -203,6 +229,7 @@ export async function submitTurn(db: Db, input: SubmitTurnInput): Promise<Submit
   const outcome = await callModel(messages, config)
 
   if (!outcome.ok) {
+    await releaseGeneration(db, run.id)
     await repo.failModelRun(db, run.id, { errorCode: outcome.code, errorMessage: outcome.message })
     await repo.audit(db, {
       userId,
@@ -231,6 +258,7 @@ export async function submitTurn(db: Db, input: SubmitTurnInput): Promise<Submit
       model: outcome.modelId,
       retryable: true,
     }
+    await releaseGeneration(db, run.id)
     await repo.failModelRun(db, run.id, {
       errorCode: failure.code,
       errorMessage: failure.message,
@@ -248,8 +276,9 @@ export async function submitTurn(db: Db, input: SubmitTurnInput): Promise<Submit
     }
   }
 
-  // Commit the answer, run status and derived rows together.
+  // Commit the answer, its charge, run status and derived rows together.
   return db.transaction(async db => {
+    await settleGeneration(db, userId, run.id)
     await repo.completeModelRun(db, run.id, {
       responseText: outcome.text,
       latencyMs: outcome.latencyMs,

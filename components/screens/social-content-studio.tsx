@@ -19,6 +19,7 @@
  */
 import { useEffect, useMemo, useState } from 'react'
 import { useDraftsStore, usePilotStore, useUIStore } from '@/lib/stores'
+import { draftAsText } from '@/lib/pilot/automation/types.ts'
 import { SOCIAL_CHANNELS, type DraftChannel, type ContentDraft } from '@/lib/pilot/types.ts'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -67,13 +68,6 @@ const channelColors: Record<DraftChannel, string> = {
   pinterest: 'bg-red-500/20 text-red-400',
   gumroad: 'bg-chart-3/20 text-chart-3',
   fiverr: 'bg-chart-5/20 text-chart-5',
-}
-
-/** The text a user copies out: body, then hashtags when there are any. */
-function draftAsText(draft: ContentDraft): string {
-  const tags = draft.payload.hashtags ?? []
-  if (tags.length === 0) return draft.body
-  return `${draft.body}\n\n${tags.map((t) => `#${t.replace(/^#/, '')}`).join(' ')}`
 }
 
 export function SocialContentStudio() {

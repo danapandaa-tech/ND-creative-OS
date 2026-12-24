@@ -66,7 +66,16 @@ export async function POST(request: Request) {
     }
     return NextResponse.json(
       { ok: false, kind: result.kind, error: result.message },
-      { status: result.kind === 'not_found' ? 404 : result.kind === 'in_progress' ? 409 : 400 }
+      {
+        status:
+          result.kind === 'trial_ended'
+            ? 402
+            : result.kind === 'not_found'
+              ? 404
+              : result.kind === 'in_progress'
+                ? 409
+                : 400,
+      }
     )
   }
 

@@ -81,7 +81,10 @@ export async function POST(request: NextRequest) {
         { status: result.failure.retryable ? 503 : 500 }
       )
     }
-    return NextResponse.json({ error: result.message }, { status: 400 })
+    return NextResponse.json(
+      { error: result.message, code: result.kind },
+      { status: result.kind === 'trial_ended' ? 402 : 400 }
+    )
   }
 
   const content =

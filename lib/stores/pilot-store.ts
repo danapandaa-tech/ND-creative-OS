@@ -20,6 +20,7 @@ import type {
   ReentryCard,
   TurnResult,
 } from '@/lib/pilot/types.ts'
+import type { Access } from '@/lib/pilot/billing/access.ts'
 import { useBrainDumpStore } from './brain-dump-store'
 import { useDraftsStore } from './drafts-store'
 
@@ -106,6 +107,8 @@ interface PilotStore {
   openActions: NextAction[]
   facts: Fact[]
   recentModelRuns: ModelRunSummary[]
+  /** Premium, credits and trial usage, as the server sees them. */
+  access: Access | null
 
   /** True while a turn is in flight, so the UI can disable the button. */
   submitting: boolean
@@ -138,6 +141,7 @@ const EMPTY = {
   openActions: [] as NextAction[],
   facts: [] as Fact[],
   recentModelRuns: [] as ModelRunSummary[],
+  access: null as Access | null,
 }
 
 async function postJson(url: string, body: unknown): Promise<{ status: number; data: any }> {
@@ -205,6 +209,7 @@ export const usePilotStore = create<PilotStore>()((set, get) => ({
         openActions: data.openActions ?? [],
         facts: data.facts ?? [],
         recentModelRuns: data.recentModelRuns ?? [],
+        access: data.access ?? null,
       })
     } catch (err) {
       // The server is unreachable. Say so instead of showing an empty app that

@@ -7,6 +7,7 @@
  */
 import { NextResponse } from 'next/server'
 import { getDb } from '@/lib/pilot/db/client.ts'
+import { getAccess } from '@/lib/pilot/billing/access.ts'
 import * as repo from '@/lib/pilot/db/repo.ts'
 import { describeReadiness, readModelConfig } from '@/lib/pilot/model/index.ts'
 import { optionalUser } from '@/lib/pilot/web/session.ts'
@@ -61,6 +62,7 @@ export async function GET(request: Request) {
     openActions,
     facts,
     recentModelRuns,
+    access: await getAccess(db, userId),
   })
 }
 
