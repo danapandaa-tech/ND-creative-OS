@@ -8,6 +8,7 @@
 import { NextResponse } from 'next/server'
 import { getDb } from '@/lib/pilot/db/client.ts'
 import { getAccess } from '@/lib/pilot/billing/access.ts'
+import { isOpen } from '@/lib/pilot/core/directives.ts'
 import * as repo from '@/lib/pilot/db/repo.ts'
 import { describeReadiness, readModelConfig } from '@/lib/pilot/model/index.ts'
 import { optionalUser } from '@/lib/pilot/web/session.ts'
@@ -29,16 +30,17 @@ export async function GET(request: Request) {
   const conversationId = url.searchParams.get('conversationId')
 
   const projects = await repo.listProjects(db, userId)
-  const conversations = await repo.listConversations(db, userId, 25)
+  const conversations = await repo.listConversations(db, userId, 100)
   const activeConversationId =
     conversationId ?? conversations.find((c) => c.status === 'active')?.id ?? conversations[0]?.id ?? null
 
   const user = await repo.getUserById(db, userId)
   const messages = activeConversationId ? await repo.listMessages(db, userId, activeConversationId, 100) : []
-  const latestAction = activeConversationId
+  const latest = activeConversationId
     ? await repo.latestActionForConversation(db, userId, activeConversationId)
     : null
-  const openActions = await repo.listOpenActions(db, userId, null, 10)
+  const latestAction = latest && isOpen(latest) ? latest : null
+  const openActions = await repo.listOpenActions(db, userId, null, 25)
   const facts = await repo.listFacts(db, userId, undefined, 60)
   const recentModelRuns = (await repo.recentModelRuns(db, userId, 5)).map((r) => ({
     id: r.id,

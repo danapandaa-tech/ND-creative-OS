@@ -111,7 +111,10 @@ interface PilotStore {
   conversations: Conversation[]
   activeConversationId: string | null
   messages: Message[]
+  /** The open action of the active conversation. */
   latestAction: NextAction | null
+  /** Just ticked off or dropped, so it can be acknowledged and undone. */
+  lastFinished: { action: NextAction; status: 'done' | 'discarded' } | null
   openActions: NextAction[]
   facts: Fact[]
   recentModelRuns: ModelRunSummary[]
@@ -129,6 +132,11 @@ interface PilotStore {
     displayName?: string
   ) => Promise<{ ok: boolean; error?: string }>
   signOut: () => Promise<void>
+  /** Free. Resolves to an error message, or null when saved. */
+  setActionStatus: (
+    action: NextAction,
+    status: 'done' | 'discarded' | 'proposed'
+  ) => Promise<string | null>
   submitTurn: (input: {
     text: string
     conversationId?: string | null
@@ -146,6 +154,7 @@ const EMPTY = {
   activeConversationId: null as string | null,
   messages: [] as Message[],
   latestAction: null as NextAction | null,
+  lastFinished: null as { action: NextAction; status: 'done' | 'discarded' } | null,
   openActions: [] as NextAction[],
   facts: [] as Fact[],
   recentModelRuns: [] as ModelRunSummary[],
@@ -270,8 +279,24 @@ export const usePilotStore = create<PilotStore>()((set, get) => ({
     set({ ...EMPTY, status: 'anonymous', hydrated: true, loadError: null })
   },
 
+  setActionStatus: async (action, status) => {
+    try {
+      const res = await fetch(`/api/pilot/actions/${encodeURIComponent(action.id)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status }),
+      })
+      if (!res.ok) return 'That did not save. Try again.'
+    } catch {
+      return 'Could not reach the server. Try again.'
+    }
+    set({ lastFinished: status === 'proposed' ? null : { action, status } })
+    await get().refresh(get().activeConversationId)
+    return null
+  },
+
   submitTurn: async (input) => {
-    set({ submitting: true })
+    set({ submitting: true, lastFinished: null })
     try {
       const { status, data } = await postJson('/api/pilot/turn', input)
 
