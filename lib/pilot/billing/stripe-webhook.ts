@@ -70,7 +70,7 @@ export async function handleCheckoutCompleted(
   if (product === 'unknown') {
     await db
       .prepare(
-        'INSERT OR IGNORE INTO stripe_events (event_id, type, outcome, created_at) VALUES (?, ?, ?, ?)'
+        'INSERT INTO stripe_events (event_id, type, outcome, created_at) VALUES (?, ?, ?, ?) ON CONFLICT (event_id) DO NOTHING'
       )
       .run(event.id, 'checkout.session.completed', 'unknown_product', now)
     return { outcome: 'unknown_product' }
@@ -94,7 +94,7 @@ export async function handleCheckoutCompleted(
       )
     await db
       .prepare(
-        'INSERT OR IGNORE INTO stripe_events (event_id, type, outcome, created_at) VALUES (?, ?, ?, ?)'
+        'INSERT INTO stripe_events (event_id, type, outcome, created_at) VALUES (?, ?, ?, ?) ON CONFLICT (event_id) DO NOTHING'
       )
       .run(event.id, 'checkout.session.completed', 'unmatched_email', now)
     return { outcome: 'unmatched_email' }
@@ -103,7 +103,7 @@ export async function handleCheckoutCompleted(
   return db.transaction(async (tx): Promise<HandleOutcome> => {
     const inserted = await tx
       .prepare(
-        'INSERT OR IGNORE INTO stripe_events (event_id, type, outcome, created_at) VALUES (?, ?, ?, ?)'
+        'INSERT INTO stripe_events (event_id, type, outcome, created_at) VALUES (?, ?, ?, ?) ON CONFLICT (event_id) DO NOTHING'
       )
       .run(event.id, 'checkout.session.completed', 'pending', now)
     if (inserted.changes === 0) return { outcome: 'duplicate', userId: user.id }

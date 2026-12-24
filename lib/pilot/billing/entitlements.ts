@@ -22,7 +22,7 @@ export async function getEntitlement(db: Db, userId: string): Promise<Entitlemen
 
 export async function grantPremium(db: Db, userId: string): Promise<void> {
   const now = new Date().toISOString()
-  db.prepare(
+  await db.prepare(
     `INSERT INTO user_entitlements (user_id, premium, credits, updated_at)
      VALUES (?, 1, 0, ?)
      ON CONFLICT(user_id) DO UPDATE SET premium = 1, updated_at = excluded.updated_at`
@@ -32,10 +32,11 @@ export async function grantPremium(db: Db, userId: string): Promise<void> {
 export async function grantCredits(db: Db, userId: string, amount: number): Promise<void> {
   if (amount <= 0) return
   const now = new Date().toISOString()
-  db.prepare(
+  // `credits` alone is ambiguous in Postgres here, so the column is qualified.
+  await db.prepare(
     `INSERT INTO user_entitlements (user_id, premium, credits, updated_at)
      VALUES (?, 0, ?, ?)
-     ON CONFLICT(user_id) DO UPDATE SET credits = credits + excluded.credits, updated_at = excluded.updated_at`
+     ON CONFLICT(user_id) DO UPDATE SET credits = user_entitlements.credits + excluded.credits, updated_at = excluded.updated_at`
   ).run(userId, amount, now)
 }
 
