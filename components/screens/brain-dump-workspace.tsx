@@ -47,6 +47,7 @@ import {
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { ModelStatusCard } from './sign-in'
+import { PlanStatus, TrialEndedCard } from './upgrade'
 
 /** A turn that failed, plus the key needed to retry it without duplicating. */
 interface PendingRetry {
@@ -129,13 +130,16 @@ export function BrainDumpWorkspace() {
         return result
       }
 
-      if (result.kind === 'model_failure') {
+      if (result.kind === 'model_failure' || result.kind === 'trial_ended') {
         pendingRetryRef.current = {
           key,
           conversationId: result.conversationId,
           projectId: result.projectId,
           text,
         }
+        // Saved to the thread already, so the box is free for the next thought.
+        if (result.kind === 'trial_ended' &&
+            useBrainDumpStore.getState().currentInput.trim() === text) clearCurrentInput()
       } else if (!result.status || result.status === 409 || result.status >= 500) {
         pendingRetryRef.current = { text, key, conversationId, projectId: null }
       } else {
@@ -187,6 +191,7 @@ export function BrainDumpWorkspace() {
 
   const failure = outcome && !outcome.ok && outcome.kind === 'model_failure' ? outcome : null
   const rejected = outcome && !outcome.ok && outcome.kind === 'rejected' ? outcome : null
+  const trialEnded = outcome && !outcome.ok && outcome.kind === 'trial_ended' ? outcome : null
   const directive = outcome?.ok && outcome.kind === 'directive' ? outcome : null
   const turn = outcome?.ok && outcome.kind === 'model_turn' ? outcome : null
 
@@ -287,6 +292,8 @@ export function BrainDumpWorkspace() {
                 </Button>
               </div>
 
+              <PlanStatus />
+
               {/* Waiting indicator */}
               {submitting && (
                 <div className="space-y-2">
@@ -369,6 +376,15 @@ export function BrainDumpWorkspace() {
                   )}
                 </CardContent>
               </Card>
+            )}
+
+            {trialEnded && (
+              <TrialEndedCard
+                key={visibleMessages.at(-1)?.id}
+                message={trialEnded.error}
+                onRetry={handleRetry}
+                busy={submitting}
+              />
             )}
 
             {rejected && (

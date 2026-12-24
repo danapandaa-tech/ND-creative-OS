@@ -86,6 +86,14 @@ export type TurnOutcome =
       projectId: string | null
       status: number
     }
+  | {
+      ok: false
+      kind: 'trial_ended'
+      error: string
+      conversationId: string | null
+      projectId: string | null
+      status: number
+    }
   | { ok: false; kind: 'rejected'; error: string; status: number }
 
 export type SessionStatus = 'loading' | 'anonymous' | 'authenticated'
@@ -290,6 +298,19 @@ export const usePilotStore = create<PilotStore>()((set, get) => ({
           // user's message. Re-read so the UI shows that state honestly.
           await get().refresh(failure.conversationId)
           return failure
+        }
+        if (data.kind === 'trial_ended') {
+          // The words were stored even though no answer was generated.
+          const ended: TurnOutcome = {
+            ok: false,
+            kind: 'trial_ended',
+            error: String(data.error),
+            conversationId: data.conversationId ?? null,
+            projectId: data.projectId ?? null,
+            status,
+          }
+          await get().refresh(ended.conversationId)
+          return ended
         }
         return {
           ok: false,

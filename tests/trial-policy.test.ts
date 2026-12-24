@@ -71,13 +71,45 @@ test('the clock starts at the first success, and turns and drafts share one allo
   assert.equal(Date.parse(trial.endsAt!) - Date.parse(trial.startedAt!), 5 * DAY)
 })
 
-test('the sixteenth generation is refused before the model or a new project', async (t) => {
+test('the sixteenth generation is refused before the model, but the thought is saved', async (t) => {
   const { db, fake, userId, say } = await setup(t)
   await spend(db, userId, TRIAL_GENERATIONS)
   const refused = await say()
   assert.ok(!refused.ok && refused.kind === 'trial_ended' && refused.reason === 'trial_used')
   assert.equal(fake.calls.length, 0)
-  assert.equal((await repo.listProjects(db, userId)).length, 0)
+  const saved = await repo.listMessages(db, userId, refused.conversationId!)
+  assert.deepEqual(saved.map((m) => [m.role, m.content]), [['user', 'Help me start a newsletter']])
+})
+
+test('a thought saved after the trial is answered on retry, without being stored twice', async (t) => {
+  const { db, fake, userId, say } = await setup(t)
+  await spend(db, userId, TRIAL_GENERATIONS)
+  const idempotencyKey = randomUUID()
+  const first = await say({ idempotencyKey })
+  const again = await say({ idempotencyKey })
+  assert.ok(!first.ok && first.kind === 'trial_ended' && !again.ok && again.kind === 'trial_ended')
+  assert.equal(again.conversationId, first.conversationId)
+  assert.equal((await repo.listProjects(db, userId)).length, 1)
+  const reused = await say({ idempotencyKey, text: 'Something else' })
+  assert.equal(!reused.ok && reused.kind, 'invalid_input')
+
+  await grantCredits(db, userId, 1)
+  const answered = await say({ idempotencyKey, conversationId: first.conversationId })
+  assert.ok(answered.ok && answered.kind === 'model_turn')
+  assert.equal(fake.calls.length, 1)
+  const roles = (await repo.listMessages(db, userId, first.conversationId!)).map((m) => m.role)
+  assert.deepEqual(roles, ['user', 'assistant'])
+  assert.equal((await getEntitlement(db, userId)).credits, 0)
+})
+
+test('a refused thought cannot be saved into another account', async (t) => {
+  const { db, userId, say } = await setup(t)
+  const other = await makeUser(db, `${randomUUID()}@example.invalid`)
+  const theirs = await repo.createConversation(db, { userId: other.id, projectId: null, channel: 'web', title: 'Private' })
+  await spend(db, userId, TRIAL_GENERATIONS)
+  const refused = await say({ conversationId: theirs.id })
+  assert.equal(!refused.ok && refused.kind, 'not_found')
+  assert.equal((await repo.listMessages(db, other.id, theirs.id)).length, 0)
 })
 
 test('the trial expires five days in, and saved work stays readable', async (t) => {

@@ -44,6 +44,7 @@ import {
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { ModelStatusCard } from './sign-in'
+import { PlanStatus, TrialEndedCard } from './upgrade'
 
 /** LinkedIn first: the brief asks for it among the visibility outputs. */
 const DEFAULT_CHANNELS: DraftChannel[] = ['linkedin', 'instagram', 'twitter']
@@ -76,6 +77,7 @@ export function SocialContentStudio() {
   const loading = useDraftsStore((s) => s.loading)
   const hydrated = useDraftsStore((s) => s.hydrated)
   const error = useDraftsStore((s) => s.error)
+  const trialEnded = useDraftsStore((s) => s.trialEnded)
   const lastGeneration = useDraftsStore((s) => s.lastGeneration)
   const load = useDraftsStore((s) => s.load)
   const generate = useDraftsStore((s) => s.generate)
@@ -124,6 +126,9 @@ export function SocialContentStudio() {
       brief: brief.trim() || null,
     })
     if (result.ok) setBrief('')
+    // The allowance moved, so read it again.
+    const { refresh, activeConversationId } = usePilotStore.getState()
+    void refresh(activeConversationId)
   }
 
   const noProjects = projects.length === 0
@@ -167,9 +172,9 @@ export function SocialContentStudio() {
           <CardContent className="flex items-start gap-3 py-4">
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-chart-5" />
             <p className="text-sm text-muted-foreground">
-              <span className="font-medium text-foreground">Drafts only.</span> Nothing here is
-              posted, scheduled or sent anywhere — publishing stays switched off for this pilot.
-              The channel label records where the text is meant to go, nothing more.
+              <span className="font-medium text-foreground">Drafts only.</span> Nothing is
+              posted from this screen. Copy a draft out, or schedule it under Automation in
+              Settings.
             </p>
           </CardContent>
         </Card>
@@ -269,13 +274,15 @@ export function SocialContentStudio() {
               />
             </div>
 
-            {error && (
+            {error && trialEnded && <TrialEndedCard message={error} />}
+            {error && !trialEnded && (
               <div className="flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 p-3">
                 <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
                 <p className="text-sm text-destructive">{error}</p>
               </div>
             )}
 
+            <PlanStatus />
             <div className="flex flex-wrap items-center gap-3">
               <Button
                 onClick={onGenerate}

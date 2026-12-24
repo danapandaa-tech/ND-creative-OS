@@ -157,18 +157,17 @@ export async function submitTurn(db: Db, input: SubmitTurnInput): Promise<Submit
     await db.prepare('UPDATE users SET id = id WHERE id = ?').run(userId)
     const runKey = buildRunKey(userId, text, input.idempotencyKey, input.conversationId ?? '')
     const prior = await repo.getModelRunByKey(db, userId, runKey)
-    const original = prior && await repo.getMessageByKey(db, userId, runKey + ':user')
-    if (prior && (!original || original.content !== text ||
-        (input.conversationId && input.conversationId !== original.conversationId))) {
+    // Stored without a run when the trial had ended, so look for it either way.
+    const original = await repo.getMessageByKey(db, userId, runKey + ':user')
+    if ((prior && !original) || (original && (original.content !== text ||
+        (input.conversationId && input.conversationId !== original.conversationId)))) {
       return { result: { ok: false, kind: 'invalid_input', message: 'This request belongs to a different message.' } as InvalidTurn }
     }
     const replayable = prior?.status === 'succeeded' && prior.responseText
     const inFlight = prior?.status === 'pending' &&
       Date.now() - Date.parse(prior.createdAt) < holdMsFor(config.timeoutMs)
-    // Only a request that will call the model needs an allowance. Checked before
-    // resolveTarget so a refused brain dump leaves no empty project behind.
+    // Only a request that will call the model needs an allowance.
     const grant = replayable || inFlight ? null : await authorizeGeneration(db, userId)
-    if (grant && !grant.ok) return { result: grant }
 
     const resolved = await resolveTarget(db, original
       ? { ...input, conversationId: original.conversationId, projectId: null }
@@ -193,6 +192,18 @@ export async function submitTurn(db: Db, input: SubmitTurnInput): Promise<Submit
       source: channel,
       idempotencyKey: `${runKey}:user`,
     })
+    // Refused only once the words are stored: a thought is never lost to a limit.
+    // The same key gets an answer later, without storing the message twice.
+    if (!grant.ok) {
+      return {
+        result: {
+          ...grant,
+          message: `Your thought is saved. ${grant.message}`,
+          conversationId: conversation.id,
+          projectId: project?.id ?? null,
+        },
+      }
+    }
 
     let run: Awaited<ReturnType<typeof repo.createModelRun>>
     if (prior) {
