@@ -56,6 +56,8 @@ interface DraftsStore {
    * "no drafts yet" rather than as a blank screen mid-fetch. */
   hydrated: boolean
   error: string | null
+  /** The last generation was refused because the trial is over. */
+  trialEnded: boolean
   lastGeneration: LastGeneration | null
   /** Which account this in-memory list belongs to. See clearIfOwnedByAnother. */
   owner: string | null
@@ -87,6 +89,7 @@ const EMPTY = {
   generating: false,
   hydrated: false,
   error: null as string | null,
+  trialEnded: false,
   lastGeneration: null as LastGeneration | null,
 }
 
@@ -95,7 +98,7 @@ export const useDraftsStore = create<DraftsStore>()((set, get) => ({
   owner: null,
 
   load: async () => {
-    set({ loading: true, error: null })
+    set({ loading: true, error: null, trialEnded: false })
     try {
       const res = await fetch('/api/pilot/drafts', { cache: 'no-store' })
       const data = await readJson(res)
@@ -128,7 +131,7 @@ export const useDraftsStore = create<DraftsStore>()((set, get) => ({
       }
     }
 
-    set({ generating: true, error: null })
+    set({ generating: true, error: null, trialEnded: false })
     try {
       const res = await fetch('/api/pilot/drafts', {
         method: 'POST',
@@ -145,7 +148,7 @@ export const useDraftsStore = create<DraftsStore>()((set, get) => ({
 
       if (!data.ok) {
         const error = String(data.error ?? 'The model could not produce drafts.')
-        set({ error })
+        set({ error, trialEnded: res.status === 402 })
         return {
           ok: false,
           code: String(data.code ?? data.kind ?? 'rejected'),
@@ -196,7 +199,7 @@ export const useDraftsStore = create<DraftsStore>()((set, get) => ({
     // Remove it locally first so the card disappears immediately, then confirm
     // with the server and reload if the server disagrees.
     const before = get().drafts
-    set({ drafts: before.filter((d) => d.id !== draftId), error: null })
+    set({ drafts: before.filter((d) => d.id !== draftId), error: null, trialEnded: false })
     try {
       const res = await fetch(`/api/pilot/drafts/${encodeURIComponent(draftId)}`, {
         method: 'DELETE',

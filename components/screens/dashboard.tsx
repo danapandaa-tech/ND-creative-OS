@@ -234,8 +234,7 @@ export function Dashboard() {
             </div>
             <p className="mt-3 text-xs text-muted-foreground">
               Social Studio and Marketplace write real drafts from your stored project context and
-              save them to your account. Nothing is posted, listed or sold from this pilot, and
-              Etsy listings and inventory stay out of scope.
+              save them to your account. Nothing is posted unless you schedule it in Settings.
             </p>
           </CardContent>
         </Card>

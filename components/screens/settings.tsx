@@ -23,21 +23,8 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { useBufferStore, usePilotStore, useUIStore } from '@/lib/stores'
-import type { Access } from '@/lib/pilot/billing/access.ts'
 import { AutomationPanel } from './automation-panel'
-
-function planSummary(access: Access): string {
-  const credits = `${access.credits} credit${access.credits === 1 ? '' : 's'}`
-  if (access.premium) return 'Premium: unlimited generations.'
-  const { used, limit, endsAt } = access.trial
-  if (!access.reason) {
-    const until = endsAt ? `, until ${new Date(endsAt).toLocaleString()}` : ', for 5 days from your first one'
-    const after = access.credits > 0 ? ` Then ${credits}.` : ''
-    return `Free trial: ${limit - used} of ${limit} generations left${until}.${after}`
-  }
-  if (access.credits > 0) return `${credits} left. Each generation uses one.`
-  return 'Your free trial has ended. Everything you saved is still here to read.'
-}
+import { UpgradeOptions, planSummary } from './upgrade'
 
 export function SettingsScreen() {
   const model = usePilotStore((s) => s.model)
@@ -214,37 +201,12 @@ export function SettingsScreen() {
             Premium model access
           </CardTitle>
           <CardDescription>
-            One payment, yours for good. £29 founding price, secure checkout via Stripe. After
-            checkout, forward your receipt to{' '}
-            <a href="mailto:contact@indigos.uk" className="underline hover:text-primary">
-              contact@indigos.uk
-            </a>{' '}
-            and we enable premium on your account within 24 hours.
+            One payment, yours for good. £29 founding price, secure checkout via Stripe.
           </CardDescription>
         </CardHeader>
         <CardContent>
           {access && <p className="mb-4 text-sm font-medium">{planSummary(access)}</p>}
-          <Button asChild className="gap-2">
-            <a
-              href="https://buy.stripe.com/cNi00c9po21YbwGgaq7N604"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Get premium access · £29 one-time
-            </a>
-          </Button>
-          <p className="mt-3 text-xs text-muted-foreground">
-            Bringing your own keys stays free, always.
-          </p>
-          <Button asChild variant="outline" className="mt-3 gap-2">
-            <a
-              href="https://buy.stripe.com/eVqcMYbxweOKeIS3nE7N602"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Buy a credit pack · 30 generations, £3
-            </a>
-          </Button>
+          <UpgradeOptions />
         </CardContent>
       </Card>
 
