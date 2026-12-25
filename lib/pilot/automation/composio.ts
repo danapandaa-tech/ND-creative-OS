@@ -22,6 +22,8 @@ export interface Publisher {
   /** Returns the URL where the user grants access. */
   connect(userId: string, channel: AutomationChannel, callbackUrl: string): Promise<string>
   disconnect(userId: string, channel: AutomationChannel): Promise<void>
+  /** Erase every login held for this user, whatever its channel or state. */
+  removeUser(userId: string): Promise<void>
   publish(input: { userId: string; channel: AutomationChannel; text: string }): Promise<PublishOutcome>
 }
 
@@ -134,6 +136,20 @@ class ComposioPublisher implements Publisher {
     for (const account of await this.activeAccounts(userId, [channel])) {
       await composio.connectedAccounts.delete(account.id)
     }
+  }
+
+  async removeUser(userId: string): Promise<void> {
+    const composio = await this.sdk()
+    const options = () => ({ signal: AbortSignal.timeout(CALL_TIMEOUT_MS) })
+    const ids: string[] = []
+    let cursor: string | null | undefined = null
+    do {
+      // No status filter: an expired or half-finished login is still the user's data.
+      const page = await composio.connectedAccounts.list({ userIds: [userId], cursor }, options())
+      ids.push(...page.items.map((account) => account.id))
+      cursor = page.nextCursor
+    } while (cursor)
+    for (const id of ids) await composio.connectedAccounts.delete(id, options())
   }
 
   async publish(input: {
