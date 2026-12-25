@@ -1295,9 +1295,19 @@ export async function audit(
   db: Db,
   input: { userId?: string | null; action: string; detail?: string | null }
 ): Promise<void> {
+  const { userId = null, action, detail = null } = input
+  if (userId === null) {
+    await db
+      .prepare('INSERT INTO audit_log (id, user_id, action, detail, created_at) VALUES (?, NULL, ?, ?, ?)')
+      .run(randomUUID(), action, detail, nowIso())
+    return
+  }
+  // audit_log has no foreign key, so work still in flight when an account is deleted
+  // would otherwise write a row about that person after everything else was erased.
   await db
     .prepare(
-      'INSERT INTO audit_log (id, user_id, action, detail, created_at) VALUES (?, ?, ?, ?, ?)'
+      `INSERT INTO audit_log (id, user_id, action, detail, created_at)
+       SELECT ?, id, ?, ?, ? FROM users WHERE id = ?`
     )
-    .run(randomUUID(), input.userId ?? null, input.action, input.detail ?? null, nowIso())
+    .run(randomUUID(), action, detail, nowIso(), userId)
 }

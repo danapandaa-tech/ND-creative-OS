@@ -37,6 +37,7 @@ async function setup(t: any) {
     connections: async () => [{ channel: 'linkedin', connected: true }],
     connect: async () => 'https://example.invalid',
     disconnect: async () => {},
+    removeUser: async () => {},
     publish: async ({ userId, text }) => {
       await new Promise((r) => setTimeout(r, 5))
       sent.push({ userId, text })

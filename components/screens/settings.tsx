@@ -19,6 +19,7 @@
 
 import { useEffect, useState } from 'react'
 import { AlertCircle, CheckCircle2, KeyRound, Loader2, Server, Sparkles, Trash2 } from 'lucide-react'
+import { AccountDataPanel } from './account-data-panel'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -392,6 +393,8 @@ export function SettingsScreen() {
           <p className="font-mono text-xs text-muted-foreground">{user?.email}</p>
         </CardContent>
       </Card>
+
+      <AccountDataPanel />
 
       {/* Recent calls */}
       <Card className="bg-card border-border">
