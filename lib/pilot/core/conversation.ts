@@ -41,7 +41,7 @@ import type {
 } from '../types.ts'
 import { promptContextForConversation } from './context.ts'
 import { currentEnergy, energyFromWords, energyNote } from '../cognitive/energy.ts'
-import { translateSparkProfile } from '../cognitive/spark.ts'
+import { sparkReplyNote } from '../cognitive/spark.ts'
 import {
   buildReentryCard,
   detectDirective,
@@ -242,7 +242,7 @@ export async function submitTurn(db: Db, input: SubmitTurnInput): Promise<Submit
   const said = energyFromWords(text)
   if (said) await repo.saveEnergy(db, userId, said, 'words')
   ctx.energyNote = energyNote(await currentEnergy(db, userId))
-  ctx.sparkNote = translateSparkProfile(await repo.getSparkResult(db, userId))?.summary ?? null
+  ctx.sparkNote = sparkReplyNote(await repo.getSparkResult(db, userId))
   const messages = buildTurnMessages(ctx, text)
 
   const outcome = await callModel(messages, config)

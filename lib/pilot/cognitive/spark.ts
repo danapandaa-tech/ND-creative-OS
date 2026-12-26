@@ -197,3 +197,21 @@ export function getSparkGuidance(spark: SparkResult | null | undefined): string[
   if (!profile) return []
   return profile.active.map((d) => d.guidance)
 }
+
+/**
+ * What the model does differently for each dimension. The type name alone changes
+ * nothing in a reply, so each line is something concrete the model can follow.
+ */
+const REPLY_STYLE: Record<SparkDimension, string> = {
+  CI: 'Pick one thread and say in the detail that the others can wait in Brain Dump, so nothing feels lost.',
+  ER: 'Use warm, plain wording and never sound like a telling-off. If a person is waiting, say what the step does for them.',
+  SA: 'Keep the step to one screen or one place. In the detail, name one thing to close or put away first.',
+  CD: 'Do not use the words first, then or order. Point out one link between two things they mentioned, and build the step on it.',
+  ED: 'In the detail, say in a few words why this step matters to the people the work is for.',
+}
+
+/** The two strongest dimensions as instructions, or null when none stand out. */
+export function sparkReplyNote(spark: SparkResult | null | undefined): string | null {
+  const active = translateSparkProfile(spark)?.active.slice(0, 2) ?? []
+  return active.length > 0 ? active.map((d) => REPLY_STYLE[d.key]).join(' ') : null
+}

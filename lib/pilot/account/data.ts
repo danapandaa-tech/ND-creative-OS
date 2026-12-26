@@ -31,6 +31,8 @@ export const ACCOUNT_TABLES: { name: string; secret?: string[] }[] = [
   { name: 'sessions', secret: ['id'] },
   { name: 'content_drafts' },
   { name: 'facts' },
+  { name: 'pilot_energy' },
+  { name: 'spark_results' },
   { name: 'next_actions' },
   { name: 'model_runs' },
   { name: 'messages' },

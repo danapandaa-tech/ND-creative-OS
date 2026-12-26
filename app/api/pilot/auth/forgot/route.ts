@@ -54,23 +54,31 @@ export async function POST(request: Request) {
   const db = getDb()
   const user = await repo.getUserByEmail(db, email)
   if (!user) {
-    // Unknown email: same response, no token, no email.
+    // Unknown email: same response, no token, no email. The log says why nothing
+    // was sent, without the address, so a missing email can be explained.
+    console.warn('Password reset not sent: no account with that email')
     return NextResponse.json(GENERIC_RESPONSE)
   }
 
-  if (!await reserveAttempt(db, 'forgot', email, 6, 60)) return NextResponse.json(GENERIC_RESPONSE)
+  if (!await reserveAttempt(db, 'forgot', email, 6, 60)) {
+    console.warn('Password reset not sent: too many requests')
+    return NextResponse.json(GENERIC_RESPONSE)
+  }
   const issued = await db.transaction(async tx => {
     await tx.prepare('UPDATE users SET id = id WHERE id = ?').run(user.id)
     if (await countRecentResets(tx, user.id) >= RESET_MAX_PER_HOUR) return null
     return issuePasswordResetToken(tx, user.id, true)
   })
-  if (!issued) return NextResponse.json(GENERIC_RESPONSE)
+  if (!issued) {
+    console.warn('Password reset not sent: hourly email limit reached')
+    return NextResponse.json(GENERIC_RESPONSE)
+  }
   const { token } = issued
   const origin = appOrigin(request)
   const resetUrl = `${origin}/reset?token=${token}`
 
   const sent = await sendPasswordResetEmail({ to: user.email, resetUrl })
   await finishDelivery(db, user.id, token, sent.ok)
-  if (!sent.ok) console.warn('Password reset delivery failed')
+  if (!sent.ok) console.warn('Password reset delivery failed:', sent.error)
   return NextResponse.json(GENERIC_RESPONSE)
 }

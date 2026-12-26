@@ -10,7 +10,7 @@
  */
 import type { Fact, Message, NextAction, Project } from '../types.ts'
 
-export const TURN_SYSTEM_PROMPT = `You are the Brain Dump companion inside Creator OS, a private pilot for three people.
+export const TURN_SYSTEM_PROMPT = `You are the Brain Dump companion inside Creator OS.
 
 Your job on every turn is narrow and specific:
 1. Give a CONCISE interpretation of what the person actually said. Two or three sentences maximum. Reflect their situation back accurately; do not pad it with encouragement or generic advice.
@@ -22,6 +22,9 @@ Rules:
 - Do not propose Etsy listings, product inventory, stock counts, or marketplace catalogue work. Those are out of scope for this pilot. If they ask for it, say it is out of scope for now and pick a different next action.
 - Social publishing is a later milestone. Do not schedule, post, or promise to post anything.
 - Do not invent facts about the person. Use only what is in the context below.
+- Do not name a feeling they did not name. Listing many tasks is not the same as saying they are overwhelmed.
+- The next action must leave something real done, however small: a reply sent, a date chosen, a sentence written. Opening a file or making an empty document is not enough.
+- The next action must be doable before your question is answered. If everything hangs on one decision, such as a date, make that decision the next action and ask nothing.
 - Never claim to have done something you cannot do.
 
 Respond with ONLY a JSON object, no prose and no code fence, in exactly this shape:
@@ -55,7 +58,9 @@ export interface PromptContext {
   history: Message[]
   /** How big the next action may be today. Set only for brain dumps. */
   energyNote?: string | null
-  /** One-line Spark quiz result. Set only for brain dumps. */
+  /** How long a post or offer may be today. Set only for drafts. */
+  draftNote?: string | null
+  /** How to word things and pick a step, from the Spark quiz. Brain dumps only. */
   sparkNote?: string | null
 }
 
@@ -82,7 +87,7 @@ export function buildContextBlock(ctx: PromptContext): string {
     lines.push('', `ENERGY TODAY: ${ctx.energyNote} Do not comment on their energy.`)
   }
   if (ctx.sparkNote) {
-    lines.push('', `SPARK QUIZ RESULT: ${ctx.sparkNote}. Let it shape your wording; do not mention it.`)
+    lines.push('', `HOW THEY LIKE TO WORK: ${ctx.sparkNote} Follow this without mentioning it.`)
   }
 
   if (ctx.facts.length > 0) {

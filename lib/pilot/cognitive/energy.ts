@@ -24,7 +24,7 @@ const STEP_SIZE: Record<EnergyLevel, string> = {
     'almost none. The next action must take two minutes or less, need no decisions, and be fine to skip. Ask no question.',
   low: 'low. The next action must take ten minutes or less and involve one easy, already-decided thing.',
   okay: 'ordinary. The next action can take up to about thirty minutes.',
-  high: 'high. The next action can be a real piece of the main project, up to about ninety minutes, still only one.',
+  high: 'high. The next action should fill thirty to ninety minutes and finish a whole piece of the main project, such as a full draft or a complete page. Still only one. Do not pick a quick chore or a single small decision; fold that into the bigger piece.',
 }
 
 const SIGNALS: [EnergyLevel, string[]][] = [
@@ -61,4 +61,27 @@ export async function currentEnergy(db: Db, userId: string, now = new Date()): P
 
 export function energyNote(reading: EnergyReading | null): string | null {
   return reading ? STEP_SIZE[reading.level] : null
+}
+
+/**
+ * How long a post or offer may be today, or null to keep the usual length. The
+ * person has to read, edit and post each draft by hand, so a low day gets less
+ * to work through. "high" keeps the usual limits: longer posts are not better.
+ */
+export function draftSizeNote(reading: EnergyReading | null, kind: 'social' | 'offer'): string | null {
+  if (!reading || reading.level === 'okay' || reading.level === 'high') return null
+  const words = reading.level === 'empty' ? 30 : 50
+  const extra =
+    kind === 'offer'
+      ? reading.level === 'empty'
+        ? 'At most two features and one package.'
+        : 'At most three features and one package.'
+      : reading.level === 'empty'
+        ? 'At most two hashtags.'
+        : 'At most three hashtags.'
+  return (
+    `Keep each body under ${words} words. ${extra} ` +
+    'It must be ready to use without editing, so leave no blanks to fill in and ask the reader for nothing that needs a long reply. ' +
+    'Do not mention tiredness or energy.'
+  )
 }

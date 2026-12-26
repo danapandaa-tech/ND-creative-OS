@@ -51,6 +51,7 @@ import {
   type DraftPayload,
   type ModelFailure,
 } from '../types.ts'
+import { currentEnergy, draftSizeNote } from '../cognitive/energy.ts'
 import { getProjectContext } from './context.ts'
 import { buildContextBlock, type PromptContext } from './prompts.ts'
 
@@ -74,7 +75,7 @@ export function draftTokenBudget(kind: DraftKind): number {
   return kind === 'offer' ? 2600 : 1400
 }
 
-export const DRAFT_SYSTEM_PROMPT_HEADER = `You are the content draft writer inside Creator OS, a private pilot for three people.
+export const DRAFT_SYSTEM_PROMPT_HEADER = `You are the content draft writer inside Creator OS.
 
 You write drafts the person will read, edit and copy out by hand. You never publish, post, schedule or send anything, and you never claim to.
 
@@ -83,6 +84,7 @@ Rules:
 - If the context is too thin for a channel, still write the draft but say plainly in "note" what you had to guess around. Do not pad with generic marketing filler.
 - Write like a person, not like a campaign. Short sentences. No "In today's fast-paced world", no "Unlock", no "Game-changing", no emoji unless the context shows they use them.
 - The reader is likely neurodivergent and easily overwhelmed: one clear idea per draft beats five clever ones.
+- The draft is public. Leave out anything private in the context: struggles, habits, health, energy, money worries, unfinished work. Do not hint at it or turn it into a selling point.
 - Never propose Etsy listings, product inventory or stock counts. They are out of scope for this pilot.`
 
 /** The JSON contract for a social draft. */
@@ -236,6 +238,8 @@ export function buildDraftMessages(
   const system = `${DRAFT_SYSTEM_PROMPT_HEADER}\n\n${shape}`
 
   const parts = [buildContextBlock(ctx)]
+  // After the context, so it is the last word on length before the task itself.
+  if (ctx.draftNote) parts.push(`SIZE FOR TODAY: ${ctx.draftNote}`)
   if (brief) parts.push(`WHAT THEY ASKED FOR THIS TIME:\n${brief}`)
   parts.push(`TASK: write one ${kind} draft for each channel listed above.`)
 
@@ -480,6 +484,7 @@ export async function generateDrafts(
     facts: ctxRecord.facts,
     openActions: ctxRecord.openNextActions,
     history: ctxRecord.recentMessages,
+    draftNote: draftSizeNote(await currentEnergy(db, input.userId), kind),
   }
 
   const brief = (input.brief ?? '').trim()
