@@ -127,7 +127,7 @@ export function NextActionPanel({
               </Button>
             </div>
             {premium === false && (
-              <p className="text-xs text-muted-foreground">Making it smaller uses one generation.</p>
+              <p className="text-xs text-muted-foreground">A smaller step counts as one AI reply.</p>
             )}
           </>
         )}

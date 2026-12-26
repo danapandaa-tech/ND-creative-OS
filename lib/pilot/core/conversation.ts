@@ -28,7 +28,7 @@ import {
   type TrialEnded,
 } from '../billing/access.ts'
 import * as repo from '../db/repo.ts'
-import { callModel, parseTurnResponse, readModelConfig, type ModelConfig } from '../model/index.ts'
+import { callModel, isLoopbackUrl, parseTurnResponse, readModelConfig, type ModelConfig } from '../model/index.ts'
 import type {
   Conversation,
   ConversationChannel,
@@ -245,7 +245,10 @@ export async function submitTurn(db: Db, input: SubmitTurnInput): Promise<Submit
   ctx.sparkNote = sparkReplyNote(await repo.getSparkResult(db, userId))
   const messages = buildTurnMessages(ctx, text)
 
-  const outcome = await callModel(messages, config)
+  // Hosted replies take a few seconds. A local model may need far longer to load.
+  const outcome = await callModel(messages, config, {
+    askAgainAfterMs: isLoopbackUrl(config.baseUrl) ? undefined : 12_000,
+  })
 
   if (!outcome.ok) {
     await releaseGeneration(db, run.id)
@@ -650,9 +653,9 @@ async function handleDirective(
     }
     case 'help': {
       reply = [
-        'Creator OS pilot — what you can do here:',
-        '• Paste a brain dump. You get a short interpretation, at most one question, and one next action.',
-        '• Reply to keep the same conversation going.',
+        'What you can do here:',
+        '• Write a brain dump. You get a short answer and one next action.',
+        '• Reply to talk it through: ask a question, correct me, or say what changed.',
         '• "done" ticks off your next action. It is free.',
         '• "save for later" parks this conversation.',
         '• "where was I?" brings you back to the exact point you left.',

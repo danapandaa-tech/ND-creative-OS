@@ -157,7 +157,7 @@ describe('Brain Dump vertical slice', () => {
 
   test('Etsy and inventory are excluded from the model contract', () => {
     assert.match(TURN_SYSTEM_PROMPT, /Do not propose Etsy listings, product inventory/i)
-    assert.match(TURN_SYSTEM_PROMPT, /out of scope for this pilot/i)
+    assert.match(TURN_SYSTEM_PROMPT, /out of scope/i)
     assert.match(TURN_SYSTEM_PROMPT, /AT MOST ONE question/i)
     assert.match(TURN_SYSTEM_PROMPT, /exactly ONE useful next action/i)
   })

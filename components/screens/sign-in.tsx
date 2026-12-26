@@ -264,7 +264,7 @@ export function SignInScreen() {
 
         {loadError && (
           <p className="text-center text-xs text-muted-foreground">
-            Server state could not be loaded: {loadError}
+            {loadError}
           </p>
         )}
       </div>
@@ -272,55 +272,18 @@ export function SignInScreen() {
   )
 }
 
-/**
- * Shared readout of what the server will actually call. Exported so the Brain
- * Dump screen can show the same honest status next to the generate button.
- */
-export function ModelStatusCard({ compact = false }: { compact?: boolean }) {
+/** Says something only when replies are not real. Shown beside each generate button. */
+export function ModelStatusCard() {
   const model = usePilotStore((s) => s.model)
-
-  if (!model) {
-    return (
-      <Card className="bg-card border-border">
-        <CardContent className="flex items-center gap-2 py-4 text-sm text-muted-foreground">
-          <Loader2 className="h-4 w-4 animate-spin" />
-          Checking model configuration…
-        </CardContent>
-      </Card>
-    )
-  }
-
-  if (model.configured) {
-    return (
-      <Card className={compact ? 'bg-card border-border' : 'bg-card border-chart-3/30'}>
-        <CardContent className="space-y-1 py-4">
-          <div className="flex items-center gap-2 text-sm font-medium text-chart-3">
-            <CheckCircle2 className="h-4 w-4" />
-            {model.modelId === 'private-offline-fixture' ? 'Offline test · simulated responses' : 'AI configured'}
-          </div>
-          <p className="text-xs text-muted-foreground">
-            {model.local
-              ? 'Local endpoint. No API key needed and nothing leaves this machine.'
-              : `Remote endpoint (${model.provider}). Key held server-side only.`}
-          </p>
-        </CardContent>
-      </Card>
-    )
-  }
+  const practice = model?.configured && model.modelId === 'private-offline-fixture'
+  if (!model || (model.configured && !practice)) return null
 
   return (
-    <Card className={compact ? 'bg-card border-border' : 'bg-card border-destructive/30'}>
-      <CardContent className="space-y-1 py-4">
-        <div className="flex items-center gap-2 text-sm font-medium text-destructive">
-          <AlertCircle className="h-4 w-4" />
-          No model configured — nothing will be generated
-        </div>
-        <p className="text-xs text-muted-foreground">{model.message}</p>
-        <p className="text-xs text-muted-foreground">
-          Your input is still saved and you can retry once this is fixed. No placeholder or mock
-          text will be shown in the meantime.
-        </p>
-      </CardContent>
-    </Card>
+    <p className="flex items-start gap-2 text-sm text-muted-foreground">
+      <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+      {practice
+        ? 'Practice mode: these are example replies, not real AI.'
+        : 'The AI is not available right now. What you write is still saved.'}
+    </p>
   )
 }

@@ -7,9 +7,7 @@
  * Etsy/Gumroad/Fiverr templates that nothing writes to any more, so a user with
  * real projects on the server was told they had zero brain dumps. Everything
  * here now comes from /api/pilot/state via `usePilotStore`: projects,
- * conversations, open next actions, remembered facts and the recorded model
- * calls — the same calls Social Studio and Marketplace make when they write
- * drafts.
+ * conversations, open next actions and remembered facts.
  */
 
 import { usePilotStore, useUIStore } from '@/lib/stores'
@@ -18,12 +16,9 @@ import { NextActionPanel } from '@/components/next-action'
 import { ProjectList } from '@/components/project-list'
 import { Button } from '@/components/ui/button'
 import {
-  Activity,
-  AlertCircle,
   ArrowRight,
   Brain,
   CheckCircle2,
-  Clock,
   FolderOpen,
   MessagesSquare,
   Settings,
@@ -46,13 +41,10 @@ function lastActivityAt(conversations: { updatedAt: string; lastMessageAt: strin
 export function Dashboard() {
   const { setActiveTab } = useUIStore()
 
-  const user = usePilotStore((s) => s.user)
-  const model = usePilotStore((s) => s.model)
   const projects = usePilotStore((s) => s.projects)
   const conversations = usePilotStore((s) => s.conversations)
   const openActions = usePilotStore((s) => s.openActions)
   const facts = usePilotStore((s) => s.facts)
-  const recentModelRuns = usePilotStore((s) => s.recentModelRuns)
 
   const started = projects.length > 0
   // The newest open step in any project, so a new idea never hides it.
@@ -63,7 +55,6 @@ export function Dashboard() {
     setActiveTab('brain-dump')
   }
   const lastActivity = lastActivityAt(conversations)
-  const succeededRuns = recentModelRuns.filter((r) => r.status === 'succeeded')
 
   return (
     <div className="p-4 md:p-6 lg:p-8">
@@ -74,10 +65,10 @@ export function Dashboard() {
           </h1>
           <p className="text-muted-foreground">
             {started
-              ? `${projects.length} project${projects.length === 1 ? '' : 's'} stored on the server${
+              ? `${projects.length} project${projects.length === 1 ? '' : 's'} saved${
                   lastActivity ? ` · last activity ${new Date(lastActivity).toLocaleString()}` : ''
                 }`
-              : 'Nothing is stored yet. Your first brain dump creates a project and a conversation that survive a refresh.'}
+              : 'Say what is on your mind and you will get one small step.'}
           </p>
         </header>
 
@@ -109,65 +100,6 @@ export function Dashboard() {
           <StatCard icon={Target} label="Open next actions" value={openActions.length} />
           <StatCard icon={CheckCircle2} label="Facts remembered" value={facts.length} />
         </div>
-
-        {/* Proof of what actually ran: recorded calls, not a scripted animation. */}
-        <Card className="border-border bg-card">
-          <CardHeader>
-            <div className="flex items-center gap-2">
-              <Activity className="h-5 w-5 text-chart-3" />
-              <CardTitle>Recent model calls</CardTitle>
-            </div>
-            <CardDescription>
-              {model?.configured
-                ? `${model.modelId} at ${model.baseUrl}${model.local ? ' · local, nothing leaves this machine' : ''}`
-                : 'No model configured — nothing has been generated'}
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            {recentModelRuns.length > 0 ? (
-              <div className="space-y-2">
-                {recentModelRuns.slice(0, 5).map((run) => (
-                  <div
-                    key={run.id}
-                    className="flex items-center gap-3 rounded-lg bg-secondary/50 p-3 text-sm"
-                  >
-                    {run.status === 'succeeded' ? (
-                      <CheckCircle2 className="h-4 w-4 shrink-0 text-chart-3" />
-                    ) : (
-                      <AlertCircle className="h-4 w-4 shrink-0 text-destructive" />
-                    )}
-                    <span className="min-w-0 flex-1 truncate text-foreground">
-                      {run.model ?? 'unknown model'}
-                    </span>
-                    <span className="shrink-0 text-xs text-muted-foreground">
-                      {run.status}
-                      {run.latencyMs != null ? ` · ${run.latencyMs} ms` : ''}
-                    </span>
-                    <span className="hidden shrink-0 text-xs text-muted-foreground sm:inline">
-                      {new Date(run.createdAt).toLocaleTimeString()}
-                    </span>
-                  </div>
-                ))}
-                <p className="pt-1 text-xs text-muted-foreground">
-                  {succeededRuns.length} of the last {recentModelRuns.length} calls succeeded. A
-                  failure keeps your input and can be retried; nothing is filled in with sample
-                  text.
-                </p>
-              </div>
-            ) : (
-              <div className="flex flex-col items-center justify-center py-12 text-center">
-                <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-secondary">
-                  <Clock className="h-8 w-8 text-muted-foreground/50" />
-                </div>
-                <p className="font-medium text-foreground">No calls recorded yet</p>
-                <p className="mt-1 text-sm text-muted-foreground">
-                  Directives such as “where was I?” are answered from stored state and never
-                  reach the model.
-                </p>
-              </div>
-            )}
-          </CardContent>
-        </Card>
 
         <Card className="border-border bg-card">
           <CardHeader>

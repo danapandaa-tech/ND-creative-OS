@@ -328,6 +328,11 @@ function jsonModePreference(): 'auto' | 'on' | 'off' {
 export interface CallOptions {
   maxTokens?: number
   temperature?: number
+  /**
+   * Give up on a silent attempt after this long and ask once more, within the
+   * same overall timeout. For short answers, where silence means a lost request.
+   */
+  askAgainAfterMs?: number
 }
 
 interface PostOutcome {
@@ -478,6 +483,14 @@ export async function callModel(
   }
 
   const pref = jsonModePreference()
+  const patience = opts.askAgainAfterMs
+  if (patience && patience < config.timeoutMs) {
+    const { askAgainAfterMs: _, ...rest } = opts
+    const quick = await callModel(messages, { ...config, timeoutMs: patience }, rest)
+    if (quick.ok || quick.code !== 'model_timeout') return quick
+    return callModel(messages, { ...config, timeoutMs: config.timeoutMs - patience }, rest)
+  }
+
   const first = await postChatCompletion(messages, config, pref !== 'off', opts)
   if (first.unsupportedJsonMode && pref === 'auto') {
     const second = await postChatCompletion(messages, config, false, opts)

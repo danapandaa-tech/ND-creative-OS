@@ -29,7 +29,6 @@ import { UpgradeOptions, planSummary } from './upgrade'
 
 export function SettingsScreen() {
   const model = usePilotStore((s) => s.model)
-  const recentModelRuns = usePilotStore((s) => s.recentModelRuns)
   const user = usePilotStore((s) => s.user)
   const access = usePilotStore((s) => s.access)
   const { providerSettings, updateProviderSettings } = useUIStore()
@@ -153,7 +152,7 @@ export function SettingsScreen() {
             <>
               <div className="flex items-center gap-2 text-sm font-medium text-chart-3">
                 <CheckCircle2 className="h-4 w-4" />
-                AI is ready — real generations enabled
+                AI is ready
               </div>
               <details className="text-sm">
                 <summary className="cursor-pointer text-xs text-muted-foreground hover:text-foreground">
@@ -219,9 +218,7 @@ export function SettingsScreen() {
             Buffer publishing
           </CardTitle>
           <CardDescription>
-            Connect your own Buffer account. The key is sent once over HTTPS, stored encrypted on
-            the server (AES-256-GCM), and never kept in this browser. Only the last 4 characters
-            are ever shown back.
+            Connect your own Buffer account. Your key is stored encrypted, and only its last 4 characters are shown again.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
@@ -292,8 +289,7 @@ export function SettingsScreen() {
                 </ol>
               </div>
               <p className="text-xs text-muted-foreground">
-                The key is verified against Buffer before it is stored. Publishing still requires
-                the operator to enable it on the server.
+                The key is checked with Buffer before it is saved.
               </p>
             </>
           )}
@@ -316,9 +312,7 @@ export function SettingsScreen() {
             Keys stored in this browser
           </CardTitle>
           <CardDescription>
-            Older builds of this app saved provider keys — and a Buffer publishing key — to
-            localStorage. No code path uses them any more, and the values should not stay on the
-            machine.
+            An older version of this app saved keys in this browser. They are no longer used, so it is safer to delete them.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
@@ -347,7 +341,7 @@ export function SettingsScreen() {
         <CardHeader>
           <CardTitle>Your account</CardTitle>
           <CardDescription>
-            Sessions are httpOnly cookies. There is no user id in localStorage to tamper with.
+            The account you are signed in with.
           </CardDescription>
         </CardHeader>
         <CardContent className="text-sm">
@@ -357,40 +351,6 @@ export function SettingsScreen() {
       </Card>
 
       <AccountDataPanel />
-
-      {/* Recent calls */}
-      <Card className="bg-card border-border">
-        <CardHeader>
-          <CardTitle>Recent model calls</CardTitle>
-          <CardDescription>
-            Real attempts recorded server-side, including failures. No mock output is logged here
-            because none is produced.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          {recentModelRuns.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No calls yet.</p>
-          ) : (
-            <div className="space-y-1 font-mono text-xs">
-              {recentModelRuns.map((r) => (
-                <div key={r.id} className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                  <span className={r.status === 'succeeded' ? 'text-chart-3' : 'text-destructive'}>
-                    {r.status}
-                  </span>
-                  <span className="text-muted-foreground">{r.model ?? '—'}</span>
-                  <span className="text-muted-foreground">
-                    {r.latencyMs != null ? `${r.latencyMs}ms` : '—'}
-                  </span>
-                  {r.errorCode && <span className="text-destructive">{r.errorCode}</span>}
-                  <span className="text-muted-foreground">
-                    {new Date(r.createdAt).toLocaleString()}
-                  </span>
-                </div>
-              ))}
-            </div>
-          )}
-        </CardContent>
-      </Card>
     </div>
   )
 }

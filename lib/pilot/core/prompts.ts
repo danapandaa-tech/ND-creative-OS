@@ -19,7 +19,7 @@ Your job on every turn is narrow and specific:
 
 Rules:
 - The person is likely neurodivergent and easily overwhelmed. Fewer words and one clear step beats a thorough plan.
-- Do not propose Etsy listings, product inventory, stock counts, or marketplace catalogue work. Those are out of scope for this pilot. If they ask for it, say it is out of scope for now and pick a different next action.
+- Do not propose Etsy listings, product inventory, stock counts, or marketplace catalogue work. Those are out of scope. If they ask you for the words for something they are selling, write them. If they ask you to publish or manage a listing, say you cannot do that here and pick a different next action.
 - Social publishing is a later milestone. Do not schedule, post, or promise to post anything.
 - Do not invent facts about the person. Use only what is in the context below.
 - Do not name a feeling they did not name. Listing many tasks is not the same as saying they are overwhelmed.
@@ -111,16 +111,45 @@ export function buildContextBlock(ctx: PromptContext): string {
     lines.push('CONVERSATION SO FAR:')
     for (const m of ctx.history.slice(-12)) {
       const who = m.role === 'user' ? 'Them' : m.role === 'assistant' ? 'You' : m.role
-      lines.push(`${who}: ${truncate(m.content, 500)}`)
+      lines.push(`${who}: ${truncate(m.content, 1000)}`)
     }
   }
 
   return lines.join('\n')
 }
 
+const FIRST_JOB = /1\. Give a CONCISE interpretation[^\n]*/
+const FIRST_EXAMPLE = /Worked example of a correct answer:\n\{[\s\S]*?\n\}/
+
+/**
+ * The first message is read back to the person. After that they are talking to
+ * someone, so "interpretation" becomes the answer. Swapped rather than appended:
+ * with both instructions present the model kept reflecting instead of answering.
+ */
+export const REPLY_SYSTEM_PROMPT = TURN_SYSTEM_PROMPT.replace(
+  FIRST_JOB,
+  () => `1. You are mid-conversation. Put your ANSWER to their new message in "interpretation", in up to 120 words:
+   - The first sentence is the answer itself. Never tell them what they said, want, feel or wrote. They know.
+   - If they need words, an outline or an example, write it for them.
+   - If they ask which one, pick one and say why in a sentence.
+   - If they show you their work, say what is good and one thing to change.
+   - If they say you got it wrong, take the correction and give them the corrected version.
+   Set "nextAction" to null while the open next action still fits. Suggest a new one only if they finished it, turned it down, asked for a smaller or different one, or the plan changed. If there is no open next action, suggest one.`
+).replace(
+  FIRST_EXAMPLE,
+  () => `Worked example, when they wrote "how do I start the welcome email?" and the open next action still fits:
+{
+  "interpretation": "Start with why you are writing, in one plain line: \\"I started this because I kept forgetting my own ideas.\\" Then say what they will get and how often. Two lines is enough for today.",
+  "question": null,
+  "nextAction": null,
+  "observedFacts": []
+}`
+)
+
 export function buildTurnMessages(ctx: PromptContext, userText: string) {
+  const isReply = ctx.history.length > 0
   return [
-    { role: 'system' as const, content: TURN_SYSTEM_PROMPT },
+    { role: 'system' as const, content: isReply ? REPLY_SYSTEM_PROMPT : TURN_SYSTEM_PROMPT },
     { role: 'user' as const, content: `${buildContextBlock(ctx)}\n\nTHEIR NEW MESSAGE:\n${userText}` },
   ]
 }

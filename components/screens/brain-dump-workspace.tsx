@@ -1,51 +1,32 @@
 'use client'
 
 /**
- * Brain Dump workspace — rewired to the real pilot engine.
+ * Brain Dump: one conversation, one next action at the end of it.
  *
- * What changed and why:
- *   - No longer imports `generateFromBrainDump` from `lib/mock-ai-service`.
- *     That function emitted hardcoded Etsy/Gumroad/Fiverr templates no matter
- *     what the model said, so the screen always looked like it worked.
- *   - No longer POSTs a `clientKey`. The route refuses that field with 400; the
- *     model key lives only in the server environment.
- *   - Calls /api/pilot/turn, which runs the same shared core the MCP tools and
- *     the Telegram handler use, and reads history back from /api/pilot/state so
- *     the result survives a page refresh from SQLite rather than localStorage.
- *   - A model outage renders the real error code and message, keeps the input on
- *     screen, and offers a Retry that reuses the same idempotency key so a
- *     retry cannot create a duplicate message or a duplicate next action.
- *
- * The layout, the two-column split, the focus-mode toggle and the card styling
- * are unchanged. Only the output panel now reflects the pilot result shape
- * (interpretation / one question / one next action / remembered facts) instead
- * of marketplace listings, which are out of scope for this pilot.
+ * Messages are read back from the server, so a refresh or another device shows
+ * the same thread. A failed answer keeps the words and offers a retry with the
+ * same key, so it cannot create a duplicate message or a duplicate next action.
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useBrainDumpStore, usePilotStore, useUIStore, type TurnOutcome } from '@/lib/stores'
-import { Badge } from '@/components/ui/badge'
+import { useBrainDumpStore, usePilotStore, type TurnOutcome } from '@/lib/stores'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent } from '@/components/ui/card'
 import { Textarea } from '@/components/ui/textarea'
 import {
   AlertCircle,
-  ArrowRight,
   Bookmark,
   Check,
   Compass,
   Copy,
   HelpCircle,
-  Lightbulb,
   Loader2,
-  Maximize2,
-  MessageSquare,
-  Minimize2,
   Plus,
   RotateCcw,
-  Sparkles,
+  Send,
 } from 'lucide-react'
 import { EnergyCheckIn } from '@/components/energy-check-in'
+import { splitAssistantText } from '@/lib/assistant-text'
 import { cn } from '@/lib/utils'
 import { ModelStatusCard } from './sign-in'
 import { NextActionPanel, smallerRequest } from '@/components/next-action'
@@ -65,7 +46,6 @@ function newKey(): string {
 
 export function BrainDumpWorkspace() {
   const { currentInput, setCurrentInput, clearCurrentInput } = useBrainDumpStore()
-  const { focusMode, toggleFocusMode } = useUIStore()
 
   const submitting = usePilotStore((s) => s.submitting)
   const submitTurn = usePilotStore((s) => s.submitTurn)
@@ -75,12 +55,11 @@ export function BrainDumpWorkspace() {
   const facts = usePilotStore((s) => s.facts)
   const projects = usePilotStore((s) => s.projects)
   const conversations = usePilotStore((s) => s.conversations)
-  const model = usePilotStore((s) => s.model)
-  const recentModelRuns = usePilotStore((s) => s.recentModelRuns)
 
   const [outcome, setOutcome] = useState<TurnOutcome | null>(null)
   const [copiedId, setCopiedId] = useState<string | null>(null)
-  const [elapsed, setElapsed] = useState(0)
+  /** Shown in the thread straight away, before the server has stored it. */
+  const [sending, setSending] = useState<string | null>(null)
   /**
    * "New brain dump" cannot be expressed by re-reading /api/pilot/state: that
    * route always resolves an active conversation, so it hands back the one we
@@ -88,7 +67,8 @@ export function BrainDumpWorkspace() {
    * conversationId, which is what makes the engine create a fresh project.
    */
   const [composingNew, setComposingNew] = useState(false)
-  const resultsRef = useRef<HTMLDivElement>(null)
+  const lastMessageRef = useRef<HTMLDivElement>(null)
+  const replyRef = useRef<HTMLTextAreaElement>(null)
   /** Held in a ref, not state: a retry must reuse the exact key that failed. */
   const pendingRetryRef = useRef<PendingRetry | null>(null)
 
@@ -100,29 +80,18 @@ export function BrainDumpWorkspace() {
   /** The stored thread belongs to the previous conversation while starting anew. */
   const visibleMessages = composingNew ? [] : messages
 
-  // Honest waiting indicator: real seconds against the real endpoint, not a
-  // scripted percentage that implies progress the server never reported.
+  // Start of the newest message, so a long answer is read from its first line.
   useEffect(() => {
-    if (!submitting) {
-      setElapsed(0)
-      return
-    }
-    const started = Date.now()
-    const id = setInterval(() => setElapsed(Math.round((Date.now() - started) / 1000)), 250)
-    return () => clearInterval(id)
-  }, [submitting])
-
-  // Below lg the panels stack, so an answer would land off screen, unseen.
-  useEffect(() => {
-    if (outcome && !window.matchMedia('(min-width: 1024px)').matches) {
-      resultsRef.current?.scrollIntoView({ block: 'start' })
-    }
-  }, [outcome])
+    if (outcome || sending) lastMessageRef.current?.scrollIntoView({ block: 'start' })
+  }, [outcome, sending])
 
   const runTurn = useCallback(
     async (text: string, key: string, conversationId: string | null) => {
       if (usePilotStore.getState().submitting) return
+      setSending(text)
+      setOutcome(null)
       const result = await submitTurn({ text, conversationId, idempotencyKey: key })
+      setSending(null)
 
       // Any turn that reached the engine now has a conversation, including one
       // where the model then failed: the project and the user message are
@@ -148,8 +117,7 @@ export function BrainDumpWorkspace() {
           text,
         }
         // Saved to the thread already, so the box is free for the next thought.
-        if (result.kind === 'trial_ended' &&
-            useBrainDumpStore.getState().currentInput.trim() === text) clearCurrentInput()
+        if (useBrainDumpStore.getState().currentInput.trim() === text) clearCurrentInput()
       } else if (!result.status || result.status === 409 || result.status >= 500) {
         pendingRetryRef.current = { text, key, conversationId, projectId: null }
       } else {
@@ -202,464 +170,290 @@ export function BrainDumpWorkspace() {
   const failure = outcome && !outcome.ok && outcome.kind === 'model_failure' ? outcome : null
   const rejected = outcome && !outcome.ok && outcome.kind === 'rejected' ? outcome : null
   const trialEnded = outcome && !outcome.ok && outcome.kind === 'trial_ended' ? outcome : null
-  const directive = outcome?.ok && outcome.kind === 'directive' ? outcome : null
-  const turn = outcome?.ok && outcome.kind === 'model_turn' ? outcome : null
+  /** A free answer that belongs to no conversation, so the thread cannot show it. */
+  const loose = outcome?.ok && outcome.kind === 'directive' && !outcome.conversationId ? outcome.text : null
 
-  // After a refresh there is no live `outcome`, but the stored thread is there.
-  const lastAssistant = [...visibleMessages].reverse().find((m) => m.role === 'assistant') ?? null
-  const restored = !outcome && !composingNew && Boolean(lastAssistant)
+  const inThread = visibleMessages.length > 0 || sending !== null
+  // The server stores the words before it answers, so a refresh can bring them in first.
+  const showSending = sending !== null && visibleMessages.at(-1)?.content !== sending
 
   return (
-    <div className={cn('min-h-screen', focusMode ? 'p-4' : 'p-4 md:p-6 lg:p-8')}>
-      <div className="mx-auto max-w-7xl">
-        {/* Header */}
-        <header className="mb-6 flex flex-col items-start justify-between gap-4 md:flex-row">
-          <div>
+    <div className="min-h-screen p-4 md:p-6 lg:p-8">
+      <div className="mx-auto max-w-3xl space-y-4">
+        <header className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0">
             <h1 className="text-2xl font-bold tracking-tight text-foreground">Brain Dump</h1>
-            <p className="text-muted-foreground">
-              Say the messy version. Get one clear reading, at most one question, and one next
-              action.
+            <p className="break-words text-muted-foreground">
+              {inThread && activeProject && !composingNew
+                ? activeProject.title
+                : 'Say the messy version. We talk it through and find one step.'}
             </p>
-            {continuing && activeProject && (
-              <p className="mt-1 text-xs text-muted-foreground">
-                Continuing <span className="text-foreground">{activeProject.title}</span>
-              </p>
-            )}
-            {composingNew && (
-              <p className="mt-1 text-xs text-primary">
-                Starting a new brain dump — this creates a separate project.
-              </p>
-            )}
           </div>
-          <div className="flex items-center gap-2">
-            {activeConversationId && !composingNew && (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={startNewBrainDump}
-                disabled={submitting}
-                className="gap-2 border-border text-muted-foreground"
-              >
-                <Plus className="h-4 w-4" />
-                New brain dump
-              </Button>
-            )}
+          {continuing && inThread && (
             <Button
-              variant="ghost"
-              size="sm"
-              onClick={toggleFocusMode}
-              aria-label={focusMode ? 'Leave focus mode' : 'Focus mode'}
-              className="hidden text-muted-foreground md:inline-flex"
+              variant="outline"
+              onClick={startNewBrainDump}
+              disabled={submitting}
+              className="h-11 gap-2 md:h-9"
             >
-              {focusMode ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+              <Plus className="h-4 w-4" />
+              New brain dump
             </Button>
-          </div>
+          )}
         </header>
 
-        {/* Main Split Layout */}
-        <div className="grid gap-6 lg:grid-cols-2">
-          {/* Left Panel - Input */}
-          <Card className="bg-card border-border h-fit min-w-0 lg:sticky lg:top-6">
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <Sparkles className="h-5 w-5 text-primary" />
-                Your Ideas
-              </CardTitle>
-              <CardDescription>
-                {continuing
-                  ? 'This conversation is open. Typing here continues it — the assistant still has the earlier context.'
-                  : 'Type your thoughts, concepts, or rough ideas. Be messy — that\u2019s the point. This starts a new project.'}
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <EnergyCheckIn />
-              <Textarea
-                placeholder={
-                  continuing
-                    ? 'Add to the same brain dump, answer the question, or say what changed…'
-                    : `I want to create a digital product about... \n\nOr: I've been thinking about selling templates for...\n\nOr: My audience struggles with...`
-                }
-                value={currentInput}
-                onChange={(e) => setCurrentInput(e.target.value)}
-                className="min-h-[160px] resize-none md:min-h-[300px] bg-secondary/50 border-border focus:border-primary"
-                disabled={submitting}
-              />
-
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-xs text-muted-foreground">
-                  {currentInput.length} characters
-                </span>
-                <Button onClick={handleSubmit} disabled={!currentInput.trim() || submitting} className="gap-2">
-                  {submitting ? (
-                    <>
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                      Thinking… {elapsed}s
-                    </>
-                  ) : (
-                    <>
-                      <Sparkles className="h-4 w-4" />
-                      {continuing ? 'Send' : 'Transform Ideas'}
-                    </>
-                  )}
-                </Button>
+        {inThread && (
+          <div className="space-y-3" role="log" aria-label="Conversation">
+            {visibleMessages.map((m, i) => (
+              <div
+                key={m.id}
+                ref={!showSending && i === visibleMessages.length - 1 ? lastMessageRef : undefined}
+                className="scroll-mt-20"
+              >
+                <Bubble
+                  mine={m.role === 'user'}
+                  content={m.content}
+                  currentStep={latestAction?.title ?? null}
+                  copied={copiedId === m.id}
+                  onCopy={(text) => copyToClipboard(text, m.id)}
+                />
               </div>
-
-              <PlanStatus />
-
-              {/* Waiting indicator */}
-              {submitting && (
-                <div className="space-y-2">
-                  <div className="h-2 w-full overflow-hidden rounded-full bg-secondary">
-                    <div className="h-full w-full animate-pulse bg-primary/60" />
-                  </div>
-                  <p className="text-center text-xs text-muted-foreground">
-                    {model?.configured
-                      ? `Waiting on ${model.modelId}. A local model can take a while on the first call.`
-                      : 'Contacting the model endpoint…'}
-                  </p>
-                </div>
-              )}
-
-              {/* Directives: resolved from stored state, no model call */}
-              <div className="flex flex-wrap gap-2 border-t border-border pt-4">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="gap-2 border-border text-muted-foreground"
-                  disabled={submitting || !continuing}
-                  onClick={() => sendDirective('save this for later')}
-                >
-                  <Bookmark className="h-3.5 w-3.5" />
-                  Save for later
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="gap-2 border-border text-muted-foreground"
-                  disabled={submitting}
-                  onClick={() => sendDirective('where was I?')}
-                >
-                  <Compass className="h-3.5 w-3.5" />
-                  Where was I?
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="gap-2 border-border text-muted-foreground"
-                  disabled={submitting}
-                  onClick={() => sendDirective('/help')}
-                >
-                  <HelpCircle className="h-3.5 w-3.5" />
-                  Help
-                </Button>
+            ))}
+            {showSending && (
+              <div ref={lastMessageRef} className="scroll-mt-20">
+                <Bubble mine content={sending} />
               </div>
+            )}
+            {sending !== null && (
+              <p role="status" className="flex items-center gap-2 px-1 text-sm text-muted-foreground">
+                <Loader2 className="h-4 w-4 animate-spin" />
+                Thinking…
+              </p>
+            )}
+          </div>
+        )}
 
-              <div className={cn(model?.configured && 'hidden md:block')}>
-                <ModelStatusCard compact />
-              </div>
+        {loose && (
+          <Card className="bg-card border-border">
+            <CardContent className="whitespace-pre-line text-sm text-foreground">{loose}</CardContent>
+          </Card>
+        )}
+
+        {failure && (
+          <Card role="alert" className="bg-card border-destructive/40">
+            <CardContent className="space-y-3 text-sm">
+              <p className="flex items-start gap-2 text-foreground">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
+                {failure.error.includes('HTTP 429')
+                  ? 'Lots of people are asking at once. Your words are saved, so try again in a minute.'
+                  : failure.retryable
+                  ? 'I could not answer that just now. Your words are saved.'
+                  : 'The AI is not available at the moment. Your words are saved.'}
+              </p>
+              {failure.retryable && <RetryButton onClick={handleRetry} busy={submitting} />}
             </CardContent>
           </Card>
+        )}
 
-          {/* Right Panel - Outputs */}
-          <div ref={resultsRef} className="min-w-0 scroll-mt-4 space-y-4">
-            {failure && (
-              <Card className="bg-card border-destructive/40">
-                <CardHeader className="pb-3">
-                  <CardTitle className="flex items-center gap-2 text-lg text-destructive">
-                    <AlertCircle className="h-5 w-5" />
-                    No result — the model could not answer
-                  </CardTitle>
-                  <CardDescription className="font-mono text-xs">{failure.code}</CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-3">
-                  <p className="text-sm text-foreground">{failure.error}</p>
-                  <div className="rounded-md bg-secondary/50 p-3 text-xs text-muted-foreground">
-                    Your brain dump was saved before the call failed and is still in the thread
-                    below. Nothing was invented to fill the gap.
-                    {failure.retryable ? ' This is retryable.' : ' This is not retryable as-is.'}
-                  </div>
-                  {failure.retryable && (
-                    <Button onClick={handleRetry} disabled={submitting} className="gap-2">
-                      {submitting ? (
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                      ) : (
-                        <RotateCcw className="h-4 w-4" />
-                      )}
-                      Retry the same request
-                    </Button>
-                  )}
-                </CardContent>
-              </Card>
+        {trialEnded && (
+          <TrialEndedCard
+            key={visibleMessages.at(-1)?.id}
+            message={trialEnded.error}
+            onRetry={handleRetry}
+            busy={submitting}
+          />
+        )}
+
+        {rejected && (
+          <Card role="alert" className="bg-card border-destructive/40">
+            <CardContent className="space-y-3 text-sm">
+              <p className="flex items-start gap-2 text-foreground">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
+                {rejected.error}
+              </p>
+              {pendingRetryRef.current && <RetryButton onClick={handleRetry} busy={submitting} />}
+            </CardContent>
+          </Card>
+        )}
+
+        {!composingNew && sending === null && (
+          <NextActionPanel
+            action={latestAction}
+            onSmaller={(action) => void runTurn(smallerRequest(action), newKey(), action.conversationId)}
+          />
+        )}
+
+        <Card className="bg-card border-border">
+          <CardContent className="space-y-4">
+            {!inThread && <EnergyCheckIn />}
+
+            {inThread && continuing && (
+              <div className="flex flex-wrap gap-2">
+                {latestAction && (
+                  <Button
+                    variant="outline"
+                    className="h-11 md:h-9"
+                    disabled={submitting}
+                    onClick={() => void runTurn('Help me start this step.', newKey(), activeConversationId)}
+                  >
+                    Help me start
+                  </Button>
+                )}
+                <Button
+                  variant="outline"
+                  className="h-11 md:h-9"
+                  disabled={submitting}
+                  onClick={() => {
+                    if (!currentInput.trim()) setCurrentInput("That's not what I meant. ")
+                    replyRef.current?.focus()
+                  }}
+                >
+                  Not what I meant
+                </Button>
+              </div>
             )}
 
-            {trialEnded && (
-              <TrialEndedCard
-                key={visibleMessages.at(-1)?.id}
-                message={trialEnded.error}
-                onRetry={handleRetry}
-                busy={submitting}
-              />
-            )}
-
-            {rejected && (
-              <Card className="bg-card border-destructive/40">
-                <CardContent className="flex items-start gap-2 py-4 text-sm text-destructive">
-                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-                  <span>{rejected.error}</span>
-                  {pendingRetryRef.current && (
-                    <Button onClick={handleRetry} disabled={submitting}>Retry this thought</Button>
-                  )}
-                </CardContent>
-              </Card>
-            )}
-
-            {!composingNew && (
-              <NextActionPanel
-                action={latestAction}
-                onSmaller={(action) =>
-                  void runTurn(smallerRequest(action), newKey(), action.conversationId)
+            <Textarea
+              ref={replyRef}
+              aria-label={inThread ? 'Your reply' : 'Your brain dump'}
+              placeholder={
+                inThread
+                  ? 'Reply, ask a question, or say what changed…'
+                  : 'What is on your mind? Half sentences are fine.'
+              }
+              value={currentInput}
+              onChange={(e) => setCurrentInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+                  e.preventDefault()
+                  void handleSubmit()
                 }
-              />
-            )}
+              }}
+              className={cn(
+                'resize-none bg-secondary/50 border-border focus:border-primary',
+                inThread ? 'min-h-[88px]' : 'min-h-[160px] md:min-h-[220px]'
+              )}
+              disabled={submitting}
+            />
 
-            {turn && (
-              <>
-                <Card className="bg-card border-border">
-                  <CardHeader className="pb-3">
-                    <CardTitle className="flex items-center gap-2 text-lg">
-                      <Lightbulb className="h-5 w-5 text-primary" />
-                      What I understood
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent className="space-y-3">
-                    <p className="whitespace-pre-line text-sm text-foreground">
-                      {turn.turn.interpretation}
-                    </p>
-                    <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3 text-xs text-muted-foreground">
-                      <Badge variant="outline" className="border-border font-mono">
-                        {turn.model}
-                      </Badge>
-                      <span>{turn.latencyMs} ms</span>
-                      {turn.deduplicated && (
-                        <Badge variant="outline" className="border-chart-3/40 text-chart-3">
-                          replayed — not generated twice
-                        </Badge>
-                      )}
-                    </div>
-                  </CardContent>
-                </Card>
+            <div className="flex items-center justify-between gap-3">
+              <PlanStatus />
+              <Button
+                onClick={handleSubmit}
+                disabled={!currentInput.trim() || submitting}
+                className="ml-auto h-11 shrink-0 gap-2 md:h-9"
+              >
+                {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+                Send
+              </Button>
+            </div>
 
-                {turn.turn.question && (
-                  <Card className="bg-card border-border">
-                    <CardHeader className="pb-3">
-                      <CardTitle className="flex items-center gap-2 text-lg">
-                        <MessageSquare className="h-5 w-5 text-chart-4" />
-                        One thing worth clarifying
-                      </CardTitle>
-                    </CardHeader>
-                    <CardContent>
-                      <p className="text-sm text-foreground">{turn.turn.question}</p>
-                      <p className="mt-2 text-xs text-muted-foreground">
-                        Answer in the brain dump box. It continues this same conversation.
-                      </p>
-                    </CardContent>
-                  </Card>
-                )}
-
-                {turn.turn.observedFacts.length > 0 && (
-                  <FactsCard facts={turn.turn.observedFacts} onCopy={copyToClipboard} copiedId={copiedId} />
-                )}
-              </>
-            )}
-
-            {directive && (
-              <Card className="bg-card border-border">
-                <CardHeader className="pb-3">
-                  <CardTitle className="flex items-center gap-2 text-lg">
-                    <Compass className="h-5 w-5 text-accent" />
-                    {directive.directive ? directive.directive.replace(/_/g, ' ') : 'Response'}
-                  </CardTitle>
-                  <CardDescription>Answered from your stored state — no model call.</CardDescription>
-                </CardHeader>
-                <CardContent>
-                  <p className="whitespace-pre-line text-sm text-foreground">{directive.text}</p>
-                </CardContent>
-              </Card>
-            )}
-
-            {restored && (
-              <Card className="bg-card border-border">
-                <CardHeader className="pb-3">
-                  <CardTitle className="flex items-center gap-2 text-lg">
-                    <ArrowRight className="h-5 w-5 text-primary" />
-                    Last result
-                  </CardTitle>
-                  <CardDescription>
-                    Restored from the server after a refresh — not from browser storage.
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-3">
-                  <p className="whitespace-pre-line text-sm text-foreground">
-                    {lastAssistant!.content}
-                  </p>
-                  <div className="flex items-center justify-between border-t border-border pt-3">
-                    <span className="text-xs text-muted-foreground">
-                      {new Date(lastAssistant!.createdAt).toLocaleString()} · source:{' '}
-                      {lastAssistant!.source}
-                    </span>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => copyToClipboard(lastAssistant!.content, 'restored')}
-                    >
-                      {copiedId === 'restored' ? (
-                        <Check className="h-4 w-4 text-chart-3" />
-                      ) : (
-                        <Copy className="h-4 w-4" />
-                      )}
-                    </Button>
-                  </div>
-                </CardContent>
-              </Card>
-            )}
-
-            {/* Thread */}
-            {visibleMessages.length > 0 && (
-              <Card className="bg-card border-border">
-                <CardHeader className="pb-3">
-                  <CardTitle className="flex items-center gap-2 text-lg">
-                    <MessageSquare className="h-5 w-5 text-muted-foreground" />
-                    Conversation
-                    <span className="text-sm font-normal text-muted-foreground">
-                      ({visibleMessages.length})
-                    </span>
-                  </CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-3">
-                  {visibleMessages.map((m) => (
-                    <div
-                      key={m.id}
-                      className={cn(
-                        'rounded-lg p-3 text-sm',
-                        m.role === 'user'
-                          ? 'bg-primary/10 text-foreground'
-                          : 'bg-secondary/50 text-foreground'
-                      )}
-                    >
-                      <div className="mb-1 flex items-center justify-between text-[11px] text-muted-foreground">
-                        <span className="uppercase tracking-wide">
-                          {m.role === 'user' ? 'You' : 'Assistant'}
-                          {m.source && m.source !== 'core' ? ` · ${m.source}` : ''}
-                        </span>
-                        <span>{new Date(m.createdAt).toLocaleTimeString()}</span>
-                      </div>
-                      <p className="whitespace-pre-line">{m.content}</p>
-                    </div>
-                  ))}
-                </CardContent>
-              </Card>
-            )}
-
-            {facts.length > 0 && !turn && (
-              <FactsCard
-                facts={facts.map((f) => f.content)}
-                onCopy={copyToClipboard}
-                copiedId={copiedId}
-              />
-            )}
-
-            {!outcome && !restored && visibleMessages.length === 0 && (
-              <Card className="bg-gradient-to-br from-primary/5 to-accent/5 border-primary/20">
-                <CardContent className="flex flex-col items-center justify-center py-16 text-center">
-                  <div className="flex h-16 w-16 items-center justify-center rounded-full bg-primary/10 mb-4">
-                    <Sparkles className="h-8 w-8 text-primary" />
-                  </div>
-                  <h3 className="text-lg font-medium text-foreground">Ready to transform</h3>
-                  <p className="text-muted-foreground mt-2 max-w-sm">
-                    Enter your messy thoughts on the left. You get one clear reading, at most one
-                    question, and one next action — saved to your account, not just this tab.
-                  </p>
-                  {model && !model.configured && (
-                    <p className="mt-4 max-w-sm text-xs text-destructive">
-                      The model is not configured yet, so this will return an honest error rather
-                      than placeholder advice. Fix the server environment first.
-                    </p>
-                  )}
-                </CardContent>
-              </Card>
-            )}
-
-            {recentModelRuns.length > 0 && (
-              <details className="rounded-lg border border-border bg-card p-3 text-xs text-muted-foreground">
-                <summary className="cursor-pointer select-none">
-                  Recent model calls ({recentModelRuns.length})
-                </summary>
-                <div className="mt-2 space-y-1">
-                  {recentModelRuns.map((r) => (
-                    <div key={r.id} className="flex items-center justify-between gap-2 font-mono">
-                      <span className={r.status === 'succeeded' ? 'text-chart-3' : 'text-destructive'}>
-                        {r.status}
-                      </span>
-                      <span className="truncate">{r.model ?? '—'}</span>
-                      <span>{r.latencyMs != null ? `${r.latencyMs}ms` : '—'}</span>
-                      <span className="truncate">{r.errorCode ?? ''}</span>
-                    </div>
-                  ))}
+            {inThread && (
+              <details className="text-sm text-muted-foreground">
+                <summary className="cursor-pointer select-none py-2">Change today’s energy</summary>
+                <div className="pt-2">
+                  <EnergyCheckIn />
                 </div>
               </details>
             )}
-          </div>
-        </div>
+
+            <div className="flex flex-wrap gap-2 border-t border-border pt-4">
+              {continuing && inThread && (
+                <QuickAction icon={Bookmark} label="Save for later" disabled={submitting}
+                  onClick={() => sendDirective('save this for later')} />
+              )}
+              <QuickAction icon={Compass} label="Where was I?" disabled={submitting}
+                onClick={() => sendDirective('where was I?')} />
+              <QuickAction icon={HelpCircle} label="Help" disabled={submitting}
+                onClick={() => sendDirective('/help')} />
+            </div>
+
+            <ModelStatusCard />
+          </CardContent>
+        </Card>
+
+        {inThread && !composingNew && facts.length > 0 && (
+          <details className="rounded-lg border border-border bg-card px-4 py-3 text-sm text-muted-foreground">
+            <summary className="cursor-pointer select-none">What I remember about you ({facts.length})</summary>
+            <ul className="mt-3 list-disc space-y-1 pl-5">
+              {facts.map((f) => (
+                <li key={f.id} className="break-words">{f.content}</li>
+              ))}
+            </ul>
+          </details>
+        )}
       </div>
     </div>
   )
 }
 
-function FactsCard({
-  facts,
+function Bubble({
+  mine,
+  content,
+  currentStep = null,
+  copied = false,
   onCopy,
-  copiedId,
 }: {
-  facts: string[]
-  onCopy: (text: string, id: string) => void
-  copiedId: string | null
+  mine: boolean
+  content: string
+  /** Title of the step in the card below, which is not repeated here. */
+  currentStep?: string | null
+  copied?: boolean
+  onCopy?: (text: string) => void
+}) {
+  const { body, step } = mine ? { body: content, step: null } : splitAssistantText(content)
+  return (
+    <div className={cn('flex', mine && 'justify-end')}>
+      <div
+        className={cn(
+          'max-w-[90%] rounded-2xl px-4 py-3 text-foreground',
+          mine ? 'bg-primary/15' : 'bg-secondary/60'
+        )}
+      >
+        <span className="sr-only">{mine ? 'You said: ' : 'Creator OS said: '}</span>
+        <p className="whitespace-pre-line break-words">{body}</p>
+        {step && !(currentStep && step.startsWith(currentStep)) && (
+          <p className="mt-2 break-words text-sm text-muted-foreground">Step I suggested: {step}</p>
+        )}
+        {!mine && onCopy && (
+          <button
+            type="button"
+            onClick={() => onCopy(body)}
+            className="mt-1 inline-flex min-h-8 items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground"
+          >
+            {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+            {copied ? 'Copied' : 'Copy'}
+          </button>
+        )}
+      </div>
+    </div>
+  )
+}
+
+function RetryButton({ onClick, busy }: { onClick: () => void; busy: boolean }) {
+  return (
+    <Button onClick={onClick} disabled={busy} className="h-11 gap-2 md:h-9">
+      <RotateCcw className="h-4 w-4" />
+      Try again
+    </Button>
+  )
+}
+
+function QuickAction({
+  icon: Icon,
+  label,
+  onClick,
+  disabled,
+}: {
+  icon: typeof Compass
+  label: string
+  onClick: () => void
+  disabled: boolean
 }) {
   return (
-    <Card className="bg-card border-border">
-      <CardHeader className="pb-3">
-        <CardTitle className="flex items-center gap-2 text-lg">
-          <Bookmark className="h-5 w-5 text-accent" />
-          Remembered from this
-        </CardTitle>
-        <CardDescription>
-          Stored on the server with a source and a timestamp, not in this browser. Editing
-          or deleting an individual fact from the UI is not wired up yet.
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
-        <ul className="space-y-1.5">
-          {facts.map((fact, i) => (
-            <li
-              key={i}
-              className="flex items-start justify-between gap-2 rounded-md bg-secondary/50 px-3 py-2 text-sm text-muted-foreground"
-            >
-              <span>{fact}</span>
-              <Button
-                variant="ghost"
-                size="sm"
-                className="shrink-0"
-                onClick={() => onCopy(fact, `fact-${i}`)}
-              >
-                {copiedId === `fact-${i}` ? (
-                  <Check className="h-3.5 w-3.5 text-chart-3" />
-                ) : (
-                  <Copy className="h-3.5 w-3.5" />
-                )}
-              </Button>
-            </li>
-          ))}
-        </ul>
-      </CardContent>
-    </Card>
+    <Button variant="ghost" className="h-11 gap-2 text-muted-foreground md:h-9" disabled={disabled} onClick={onClick}>
+      <Icon className="h-4 w-4" />
+      {label}
+    </Button>
   )
 }

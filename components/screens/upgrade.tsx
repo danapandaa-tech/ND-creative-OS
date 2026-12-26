@@ -13,14 +13,14 @@ const CREDITS_URL = 'https://buy.stripe.com/eVqcMYbxweOKeIS3nE7N602'
 
 export function planSummary(access: Access): string {
   const credits = `${access.credits} credit${access.credits === 1 ? '' : 's'}`
-  if (access.premium) return 'Premium: unlimited generations.'
+  if (access.premium) return 'Premium: unlimited AI replies.'
   const { used, limit, endsAt } = access.trial
   if (!access.reason) {
     const until = endsAt ? `, until ${new Date(endsAt).toLocaleString()}` : ', for 5 days from your first one'
     const after = access.credits > 0 ? ` Then ${credits}.` : ''
-    return `Free trial: ${limit - used} of ${limit} generations left${until}.${after}`
+    return `Free trial: ${limit - used} of ${limit} AI replies left${until}.${after}`
   }
-  if (access.credits > 0) return `${credits} left. Each generation uses one.`
+  if (access.credits > 0) return `${credits} left. Each AI reply uses one.`
   return 'Your free trial has ended. Everything you saved is still here to read.'
 }
 
@@ -44,7 +44,7 @@ export function UpgradeOptions() {
         </Button>
         <Button asChild variant="outline">
           <a href={CREDITS_URL} target="_blank" rel="noopener noreferrer">
-            30 generations · £3
+            30 AI replies · £3
           </a>
         </Button>
       </div>

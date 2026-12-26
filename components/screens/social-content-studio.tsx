@@ -143,7 +143,7 @@ export function SocialContentStudio() {
               Social Content Studio
             </h1>
             <p className="text-muted-foreground">
-              Drafts written by your model from what you have stored. Copy them out and edit them.
+              Post drafts written from your brain dumps. Copy them out and edit them.
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -187,12 +187,11 @@ export function SocialContentStudio() {
               Write drafts
             </CardTitle>
             <CardDescription>
-              One model call writes one draft per channel you pick, using only the project context
-              already stored for you.
+              One draft for each channel you pick, written only from what you have told Creator OS.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
-            <ModelStatusCard compact />
+            <ModelStatusCard />
 
             {/* Channel picker */}
             <div className="space-y-2">
@@ -239,8 +238,7 @@ export function SocialContentStudio() {
               <p className="text-sm font-medium text-foreground">Write from</p>
               {noProjects ? (
                 <p className="text-sm text-muted-foreground">
-                  No project stored yet. Drafts are written from your own context, never invented,
-                  so do one brain dump first.
+                  Do one brain dump first. Drafts are written from what you say there.
                 </p>
               ) : (
                 <select
@@ -309,7 +307,7 @@ export function SocialContentStudio() {
               )}
               {generating && (
                 <span className="text-xs text-muted-foreground">
-                  A local model writes these one channel at a time. It can take 10–60 seconds.
+                  This can take up to a minute.
                 </span>
               )}
             </div>
@@ -317,21 +315,14 @@ export function SocialContentStudio() {
             {lastGeneration && lastGeneration.kind === 'social' && (
               <div className="space-y-1">
                 <p className="text-xs text-muted-foreground">
-                  Last run: {lastGeneration.model || 'unknown model'} ·{' '}
-                  {(lastGeneration.latencyMs / 1000).toFixed(1)}s
-                  {lastGeneration.projectTitle ? ` · from “${lastGeneration.projectTitle}”` : ''} ·{' '}
-                  {lastGeneration.delivered} of {lastGeneration.requested} channels written
+                  {lastGeneration.delivered} of {lastGeneration.requested} drafts written
+                  {lastGeneration.projectTitle ? ` from “${lastGeneration.projectTitle}”` : ''}
                 </p>
                 {lastGeneration.delivered < lastGeneration.requested && (
                   <p className="flex items-start gap-1.5 text-xs text-chart-5">
                     <AlertCircle className="mt-0.5 h-3 w-3 shrink-0" />
                     <span>
-                      The model stopped before it finished
-                      {lastGeneration.truncated ? ' — it hit its token limit mid-answer' : ''}, so
-                      only {lastGeneration.delivered} of {lastGeneration.requested} drafts were
-                      written. What you see is what it completed; nothing was filled in for the
-                      rest. Ask for fewer channels at once, or raise AI_DRAFT_MAX_TOKENS on the
-                      server.
+                      Some drafts were not finished, so they are left out. Try fewer channels at once.
                     </span>
                   </p>
                 )}

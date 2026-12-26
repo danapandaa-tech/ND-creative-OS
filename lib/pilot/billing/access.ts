@@ -114,7 +114,7 @@ export async function authorizeGeneration(
   const why =
     reason === 'trial_expired'
       ? `Your ${TRIAL_DAYS}-day free trial has ended`
-      : `You have used all ${TRIAL_GENERATIONS} free generations`
+      : `You have used all ${TRIAL_GENERATIONS} free AI replies`
   return {
     ok: false,
     kind: 'trial_ended',

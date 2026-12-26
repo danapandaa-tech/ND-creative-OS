@@ -138,8 +138,7 @@ export function MarketplaceGenerator() {
             Marketplace Generator
           </h1>
           <p className="text-muted-foreground">
-            Offer drafts written by your model from what you have stored. Nothing is listed or sold
-            from here.
+            Offer drafts written from your brain dumps. Nothing is listed or sold from here.
           </p>
         </header>
 
@@ -198,12 +197,11 @@ export function MarketplaceGenerator() {
                   Write an offer draft
                 </CardTitle>
                 <CardDescription>
-                  One model call, using only the project context already stored for you. Prices are
-                  suggestions the model marks as such — confirm them before you list anything.
+                  Written only from what you have told Creator OS. Prices are suggestions, so check them before you list anything.
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">
-                <ModelStatusCard compact />
+                <ModelStatusCard />
 
                 <div className="space-y-2">
                   <p className="text-sm font-medium text-foreground">Where the offer goes</p>
@@ -236,8 +234,7 @@ export function MarketplaceGenerator() {
                   <p className="text-sm font-medium text-foreground">Write from</p>
                   {noProjects ? (
                     <p className="text-sm text-muted-foreground">
-                      No project stored yet. Drafts are written from your own context, never
-                      invented, so do one brain dump first.
+                      Do one brain dump first. Drafts are written from what you say there.
                     </p>
                   ) : (
                     <select
@@ -305,7 +302,7 @@ export function MarketplaceGenerator() {
                   )}
                   {generating && (
                     <span className="text-xs text-muted-foreground">
-                      A local model writes these one offer at a time. It can take 10–60 seconds.
+                      This can take up to a minute.
                     </span>
                   )}
                 </div>
@@ -313,21 +310,15 @@ export function MarketplaceGenerator() {
                 {lastGeneration && lastGeneration.kind === 'offer' && (
                   <div className="space-y-1">
                     <p className="text-xs text-muted-foreground">
-                      Last run: {lastGeneration.model || 'unknown model'} ·{' '}
-                      {(lastGeneration.latencyMs / 1000).toFixed(1)}s
-                      {lastGeneration.projectTitle ? ` · from “${lastGeneration.projectTitle}”` : ''} ·{' '}
                       {lastGeneration.delivered} of {lastGeneration.requested} offers written
-                    </p>
+                  {lastGeneration.projectTitle ? ` from “${lastGeneration.projectTitle}”` : ''}
+                </p>
                     {lastGeneration.delivered < lastGeneration.requested && (
                       <p className="flex items-start gap-1.5 text-xs text-chart-5">
                         <AlertCircle className="mt-0.5 h-3 w-3 shrink-0" />
                         <span>
-                          The model stopped before it finished
-                          {lastGeneration.truncated ? ' — it hit its token limit mid-answer' : ''},
-                          so only {lastGeneration.delivered} of {lastGeneration.requested} offer
-                          drafts were written. Offers are the longest drafts, so try one
-                          channel at a time.
-                        </span>
+                          Some offers were not finished, so they are left out. Offers are the longest drafts, so try one at a time.
+                    </span>
                       </p>
                     )}
                   </div>
