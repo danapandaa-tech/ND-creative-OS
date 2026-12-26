@@ -20,7 +20,7 @@ import {
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 
-const navItems: { id: ActiveTab; label: string; icon: React.ElementType }[] = [
+export const navItems: { id: ActiveTab; label: string; icon: React.ElementType }[] = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { id: 'brain-dump', label: 'Brain Dump', icon: Brain },
   { id: 'spark', label: 'Spark Quiz', icon: Flame },
@@ -39,7 +39,7 @@ export function Sidebar() {
   return (
     <aside
       className={cn(
-        'relative flex h-full flex-col border-r border-border bg-sidebar transition-all duration-300',
+        'relative hidden h-full flex-col md:flex border-r border-border bg-sidebar transition-all duration-300',
         sidebarCollapsed ? 'w-16' : 'w-64'
       )}
     >
@@ -66,6 +66,9 @@ export function Sidebar() {
             <button
               key={item.id}
               onClick={() => setActiveTab(item.id)}
+              title={sidebarCollapsed ? item.label : undefined}
+              aria-label={item.label}
+              aria-current={isActive ? 'page' : undefined}
               className={cn(
                 'flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-all',
                 isActive
@@ -84,6 +87,8 @@ export function Sidebar() {
       <div className="px-3 pb-1">
         <Link
           href="/telegram"
+          title={sidebarCollapsed ? 'Telegram' : undefined}
+          aria-label="Telegram"
           className={cn(
             'flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-all',
             pathname === '/telegram'
@@ -118,6 +123,8 @@ export function Sidebar() {
             variant="ghost"
             size="sm"
             onClick={() => void signOut()}
+            title={sidebarCollapsed ? 'Sign out' : undefined}
+            aria-label="Sign out"
             className="mt-1 w-full justify-center text-muted-foreground hover:text-foreground"
           >
             <LogOut className="h-4 w-4" />
@@ -132,6 +139,7 @@ export function Sidebar() {
           variant="ghost"
           size="sm"
           onClick={toggleSidebar}
+          aria-label={sidebarCollapsed ? 'Expand menu' : 'Collapse menu'}
           className="w-full justify-center text-muted-foreground hover:text-foreground"
         >
           {sidebarCollapsed ? (

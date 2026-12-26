@@ -12,6 +12,7 @@
 import { useEffect } from 'react'
 import { AlertCircle, Loader2 } from 'lucide-react'
 import { usePilotStore, useUIStore } from '@/lib/stores'
+import { BottomBar } from './bottom-bar'
 import { Sidebar } from './sidebar'
 import { Dashboard } from './screens/dashboard'
 import { BrainDumpWorkspace } from './screens/brain-dump-workspace'
@@ -85,9 +86,9 @@ export function AppShell() {
   }
 
   return (
-    <div className="flex h-screen w-full overflow-hidden">
+    <div className="flex h-dvh w-full flex-col overflow-hidden md:flex-row">
       {!focusMode && <Sidebar />}
-      <main className="flex-1 overflow-auto">
+      <main className="min-h-0 min-w-0 flex-1 overflow-auto">
         {loadError && (
           <div className="flex items-center gap-2 border-b border-destructive/30 bg-destructive/10 px-4 py-2 text-xs text-destructive">
             <AlertCircle className="h-3.5 w-3.5 shrink-0" />
@@ -97,6 +98,7 @@ export function AppShell() {
         {LOCAL_ONLY_TABS.has(activeTab) && <LocalOnlyNotice />}
         {renderScreen()}
       </main>
+      <BottomBar />
     </div>
   )
 }

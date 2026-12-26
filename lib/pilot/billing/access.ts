@@ -48,6 +48,9 @@ export interface TrialEnded {
   kind: 'trial_ended'
   reason: TrialEndReason
   message: string
+  /** Where a refused brain dump was saved. Absent for drafts, which store nothing. */
+  conversationId?: string
+  projectId?: string | null
 }
 
 export async function getAccess(db: Db, userId: string, now = new Date()): Promise<Access> {

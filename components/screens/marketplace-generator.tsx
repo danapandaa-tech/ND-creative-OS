@@ -39,6 +39,7 @@ import {
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { ModelStatusCard } from './sign-in'
+import { PlanStatus, TrialEndedCard } from './upgrade'
 
 const tabs: { id: MarketplaceTab; label: string; description: string }[] = [
   { id: 'gumroad', label: 'Gumroad', description: 'Digital products & courses' },
@@ -75,6 +76,7 @@ export function MarketplaceGenerator() {
   const loading = useDraftsStore((s) => s.loading)
   const hydrated = useDraftsStore((s) => s.hydrated)
   const error = useDraftsStore((s) => s.error)
+  const trialEnded = useDraftsStore((s) => s.trialEnded)
   const lastGeneration = useDraftsStore((s) => s.lastGeneration)
   const load = useDraftsStore((s) => s.load)
   const generate = useDraftsStore((s) => s.generate)
@@ -122,6 +124,9 @@ export function MarketplaceGenerator() {
       brief: brief.trim() || null,
     })
     if (result.ok) setBrief('')
+    // The allowance moved, so read it again.
+    const { refresh, activeConversationId } = usePilotStore.getState()
+    void refresh(activeConversationId)
   }
 
   return (
@@ -266,13 +271,15 @@ export function MarketplaceGenerator() {
                   />
                 </div>
 
-                {error && (
+                {error && trialEnded && <TrialEndedCard message={error} />}
+                {error && !trialEnded && (
                   <div className="flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 p-3">
                     <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
                     <p className="text-sm text-destructive">{error}</p>
                   </div>
                 )}
 
+                <PlanStatus />
                 <div className="flex flex-wrap items-center gap-3">
                   <Button
                     onClick={onGenerate}

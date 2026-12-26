@@ -149,6 +149,8 @@ export interface ReentryCard {
   lastAssistantMessage: string | null
   openQuestion: string | null
   nextAction: NextAction | null
+  /** The newest open action from another project, when this one has none. */
+  openElsewhere: { title: string; projectName: string | null } | null
   savedForLater: boolean
   recentFacts: Fact[]
 }

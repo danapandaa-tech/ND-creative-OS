@@ -7,7 +7,7 @@
  */
 import type { Db } from '../db/client.ts'
 import * as repo from '../db/repo.ts'
-import type { ReentryCard } from '../types.ts'
+import type { NextAction, ReentryCard } from '../types.ts'
 
 export type Directive =
   | 'save_for_later'
@@ -15,6 +15,7 @@ export type Directive =
   | 'unlink_telegram'
   | 'list_projects'
   | 'help'
+  | 'mark_done'
   | null
 
 const SAVE_PATTERNS = [
@@ -40,6 +41,8 @@ const REENTRY_PATTERNS = [
 
 const UNLINK_PATTERNS = [/^\/unlink\b/i, /\bunlink (?:my )?telegram\b/i]
 const LIST_PATTERNS = [/^\/projects\b/i, /^\/list\b/i, /\bshow my projects\b/i]
+/** The whole message, so "done with the draft, now what?" still gets an answer. */
+const DONE_PATTERNS = [/^\/?(?:all )?done[\s.!]*$/i, /^(?:i )?(?:did it|finished(?: it)?)[\s.!]*$/i]
 const HELP_PATTERNS = [/^\/help\b/i, /^\/start$/i]
 
 export function detectDirective(text: string): Directive {
@@ -48,6 +51,7 @@ export function detectDirective(text: string): Directive {
   if (UNLINK_PATTERNS.some((re) => re.test(t))) return 'unlink_telegram'
   if (LIST_PATTERNS.some((re) => re.test(t))) return 'list_projects'
   if (HELP_PATTERNS.some((re) => re.test(t))) return 'help'
+  if (DONE_PATTERNS.some((re) => re.test(t))) return 'mark_done'
   if (SAVE_PATTERNS.some((re) => re.test(t))) return 'save_for_later'
   if (REENTRY_PATTERNS.some((re) => re.test(t))) return 'where_was_i'
   return null
@@ -78,7 +82,10 @@ export async function buildReentryCard(
     : null
   const lastUser = await repo.lastMessageByRole(db, userId, conversationId, 'user')
   const lastAssistant = await repo.lastMessageByRole(db, userId, conversationId, 'assistant')
-  const nextAction = await repo.latestActionForConversation(db, userId, conversationId)
+  const latest = await repo.latestActionForConversation(db, userId, conversationId)
+  const nextAction = latest && isOpen(latest) ? latest : null
+  const elsewhere = nextAction ? null : (await repo.listOpenActions(db, userId, null, 1))[0]
+  const elsewhereProject = elsewhere?.projectId ? await repo.getProject(db, userId, elsewhere.projectId) : null
 
   // The open question is the most recent assistant question that the user has
   // not answered yet.
@@ -99,13 +106,17 @@ export async function buildReentryCard(
     lastUserMessage: lastUser ? clip(lastUser.content, 300) : null,
     lastAssistantMessage: lastAssistant ? clip(lastAssistant.content, 400) : null,
     openQuestion,
-    nextAction:
-      nextAction && (nextAction.status === 'proposed' || nextAction.status === 'accepted')
-        ? nextAction
-        : null,
+    nextAction,
+    openElsewhere: elsewhere
+      ? { title: elsewhere.title, projectName: elsewhereProject?.title ?? null }
+      : null,
     savedForLater: conversation.status === 'saved_for_later',
     recentFacts: await repo.listFacts(db, userId, conversation.projectId ?? undefined, 5),
   }
+}
+
+export function isOpen(action: NextAction): boolean {
+  return action.status === 'proposed' || action.status === 'accepted'
 }
 
 /** Most recently touched conversation for a user, preferring unsaved ones. */
@@ -144,6 +155,10 @@ export function renderReentryCard(card: ReentryCard): string {
   } else {
     lines.push('')
     lines.push('No open next action recorded.')
+  }
+  if (card.openElsewhere) {
+    const { title, projectName } = card.openElsewhere
+    lines.push(`Still open${projectName ? ` in "${projectName}"` : ' elsewhere'}: ${title}`)
   }
   return lines.join('\n')
 }

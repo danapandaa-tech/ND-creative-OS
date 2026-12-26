@@ -65,7 +65,15 @@ export async function POST(request: Request) {
       )
     }
     return NextResponse.json(
-      { ok: false, kind: result.kind, error: result.message },
+      {
+        ok: false,
+        kind: result.kind,
+        error: result.message,
+        ...(result.kind === 'trial_ended' && {
+          conversationId: result.conversationId,
+          projectId: result.projectId,
+        }),
+      },
       {
         status:
           result.kind === 'trial_ended'
