@@ -34,6 +34,9 @@ export function PlanStatus() {
 /** Checkout is matched to the account by email, so the email to use is spelled out. */
 export function UpgradeOptions() {
   const email = usePilotStore((s) => s.user?.email)
+  const premium = usePilotStore((s) => s.access?.premium)
+  // Nobody with unlimited replies should be offered them again.
+  if (premium) return null
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap gap-3">
