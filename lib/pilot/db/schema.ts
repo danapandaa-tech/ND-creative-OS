@@ -339,6 +339,13 @@ CREATE TABLE IF NOT EXISTS stripe_grants (
   revoked_at     TEXT
 );
 
+-- The owner code works once, for one account. Stored as a hash. Additive.
+CREATE TABLE IF NOT EXISTS pilot_owner_codes (
+  code_hash  TEXT PRIMARY KEY,
+  user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_stripe_unmatched_created
   ON stripe_unmatched(created_at DESC);
 

@@ -18,6 +18,7 @@
  */
 
 import { useEffect, useState } from 'react'
+import { OwnerCode } from '@/components/owner-code'
 import { AlertCircle, CheckCircle2, KeyRound, Loader2, Server, Sparkles, Trash2 } from 'lucide-react'
 import { AccountDataPanel } from './account-data-panel'
 import { Button } from '@/components/ui/button'
@@ -207,6 +208,7 @@ export function SettingsScreen() {
         <CardContent>
           {access && <p className="mb-4 text-sm font-medium">{planSummary(access)}</p>}
           <UpgradeOptions />
+          <OwnerCode />
         </CardContent>
       </Card>
 
