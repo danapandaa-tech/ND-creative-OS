@@ -44,7 +44,7 @@ import { PlanStatus, TrialEndedCard } from './upgrade'
 const tabs: { id: MarketplaceTab; label: string; description: string }[] = [
   { id: 'gumroad', label: 'Gumroad', description: 'Digital products & courses' },
   { id: 'fiverr', label: 'Fiverr', description: 'Services & gigs' },
-  { id: 'etsy', label: 'Etsy', description: 'Out of scope for this pilot' },
+  { id: 'etsy', label: 'Etsy', description: 'Not available yet' },
 ]
 
 /** Plain text a user copies out, with every field the model filled in. */
@@ -170,12 +170,11 @@ export function MarketplaceGenerator() {
                 <Ban className="h-7 w-7 text-muted-foreground" />
               </div>
               <h3 className="text-lg font-medium text-foreground">
-                Etsy listings are out of scope for this pilot
+                Etsy listings are not available yet
               </h3>
               <p className="text-muted-foreground mt-2 max-w-md">
-                This pilot deliberately excludes Etsy listings, product inventory and stock counts,
-                so nothing generates them and the model is told not to propose them either.
-                Gumroad and Fiverr drafts are real and available now.
+                Creator OS does not write Etsy listings or track stock. Gumroad and Fiverr drafts
+                are ready to use now.
               </p>
               <div className="mt-4 flex flex-wrap justify-center gap-2">
                 <Button onClick={() => setMarketplaceTab('gumroad')} className="gap-2">
@@ -326,9 +325,8 @@ export function MarketplaceGenerator() {
                           The model stopped before it finished
                           {lastGeneration.truncated ? ' — it hit its token limit mid-answer' : ''},
                           so only {lastGeneration.delivered} of {lastGeneration.requested} offer
-                          drafts were written. Offer drafts are the longest thing this pilot asks
-                          for; generate one channel at a time, or raise AI_DRAFT_MAX_TOKENS on the
-                          server.
+                          drafts were written. Offers are the longest drafts, so try one
+                          channel at a time.
                         </span>
                       </p>
                     )}

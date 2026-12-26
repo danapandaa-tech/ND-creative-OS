@@ -106,10 +106,10 @@ export default function TelegramLinkPage() {
   return (
     <main className="mx-auto flex min-h-screen w-full max-w-2xl flex-col justify-center gap-6 p-6">
       <header className="space-y-1">
-        <p className="text-xs tracking-[0.3em] text-emerald-300 uppercase">Creator OS · private pilot</p>
-        <h1 className="text-2xl font-semibold text-white">Telegram doorway</h1>
+        <p className="text-xs tracking-[0.3em] text-emerald-300 uppercase">Creator OS</p>
+        <h1 className="text-2xl font-semibold text-white">Connect Telegram</h1>
         <p className="text-sm text-slate-400">
-          Pair one Telegram chat with your account. Hermes replies only in the chat you link here.
+          Pair one Telegram chat with your account. The Creator OS bot replies only in the chat you link here.
         </p>
       </header>
 
@@ -118,8 +118,7 @@ export default function TelegramLinkPage() {
       {unreachable && (
         <section className="rounded-xl border border-amber-400/30 bg-amber-400/5 p-5">
           <p className="text-sm text-slate-300">
-            The pilot server could not confirm your session. On a free Render instance this almost
-            always means it is still waking up — it does not mean you were signed out.
+            Could not reach the server to check that you are signed in. Try again in a moment.
           </p>
           <button
             type="button"
@@ -134,12 +133,10 @@ export default function TelegramLinkPage() {
       {signedIn === false && (
         <section className="rounded-xl border border-white/10 bg-white/5 p-5">
           <p className="text-sm text-slate-300">
-            This browser has no pilot session, so there is nothing to link yet.
+            You are not signed in on this browser yet.
           </p>
           <p className="mt-2 text-sm text-slate-400">
-            Sign in — or register, if the pilot database was redeployed since your last visit, which
-            removes old accounts — then come back here. The Telegram entry sits in the sidebar once
-            you are signed in.
+            Sign in or create an account, then come back here. You will find Telegram in the menu.
           </p>
           <Link
             href="/"

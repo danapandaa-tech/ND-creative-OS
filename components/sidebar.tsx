@@ -115,7 +115,7 @@ export function Sidebar() {
                 <p className="truncate text-xs font-medium text-sidebar-foreground">
                   {user.displayName || user.email}
                 </p>
-                <p className="truncate text-[11px] text-muted-foreground">pilot account</p>
+                <p className="truncate text-[11px] text-muted-foreground">Signed in</p>
               </div>
             )}
           </div>

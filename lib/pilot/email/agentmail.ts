@@ -22,14 +22,14 @@ function emailText(resetUrl: string): string {
   return [
     'Hi,',
     '',
-    'Someone (hopefully you) asked to reset the password on your Creator Expansion OS pilot account.',
+    'Someone (hopefully you) asked to reset the password on your Creator Expansion OS account.',
     '',
     `Reset your password here: ${resetUrl}`,
     '',
     'The link works once and expires in 30 minutes. If you did not ask for this, you can ignore this email and your password stays the same.',
     '',
     'Warmly,',
-    'The Creator Expansion OS pilot',
+    'Creator Expansion OS',
   ].join('\n')
 }
 

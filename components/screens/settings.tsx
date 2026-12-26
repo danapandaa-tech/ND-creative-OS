@@ -345,7 +345,7 @@ export function SettingsScreen() {
       {/* Account */}
       <Card className="bg-card border-border">
         <CardHeader>
-          <CardTitle>Pilot account</CardTitle>
+          <CardTitle>Your account</CardTitle>
           <CardDescription>
             Sessions are httpOnly cookies. There is no user id in localStorage to tamper with.
           </CardDescription>

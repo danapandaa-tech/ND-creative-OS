@@ -101,7 +101,7 @@ function ResetForm() {
       <CardHeader>
         <CardTitle className="text-xl">Choose a new password</CardTitle>
         <CardDescription>
-          Pick a new password for your Creator Expansion OS pilot account. Use at least 10
+          Pick a new password for your Creator Expansion OS account. Use at least 10
           characters.
         </CardDescription>
       </CardHeader>

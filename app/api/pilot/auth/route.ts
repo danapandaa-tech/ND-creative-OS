@@ -12,7 +12,7 @@ export const dynamic = 'force-dynamic'
 const ERROR_TEXT: Record<string, string> = {
   invalid_email: 'That does not look like an email address.',
   weak_password: 'Use at least 10 characters for your password.',
-  email_taken: 'That email already has a pilot account. Sign in instead.',
+  email_taken: 'That email already has an account. Sign in instead.',
   invalid_credentials: 'Email and password do not match.',
 }
 

@@ -1,15 +1,16 @@
 // Private Windows or Linux preview. Must be launched from the app folder.
 import { resolve } from 'node:path'
 import { createServer } from 'node:http'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { parseEnv } from 'node:util'
 
 const liveModel = process.argv.includes('--model')
 const port = 3100
 const hostname = '127.0.0.1'
-const model = liveModel ? parseEnv(readFileSync('.env.model.local', 'utf8')) : {}
+// The file wins; otherwise the settings come from whoever started this process.
+const model = !liveModel ? {} : existsSync('.env.model.local') ? parseEnv(readFileSync('.env.model.local', 'utf8')) : { ...process.env }
 if (liveModel && (!model.AI_MODEL || !model.AI_API_KEY || !model.AI_BASE_URL?.startsWith('https://'))) {
-  throw new Error('Set AI_BASE_URL, AI_MODEL and AI_API_KEY in .env.model.local')
+  throw new Error('Set AI_BASE_URL, AI_MODEL and AI_API_KEY in .env.model.local or the environment')
 }
 Object.assign(process.env, {
   NODE_ENV: 'production', NEXT_TELEMETRY_DISABLED: '1',

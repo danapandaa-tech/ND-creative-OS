@@ -13,6 +13,7 @@ import { useEffect } from 'react'
 import { AlertCircle, Loader2 } from 'lucide-react'
 import { usePilotStore, useUIStore } from '@/lib/stores'
 import { BottomBar } from './bottom-bar'
+import { IndigoHintCard, useIndigoHint } from './indigo-hint'
 import { Sidebar } from './sidebar'
 import { Dashboard } from './screens/dashboard'
 import { BrainDumpWorkspace } from './screens/brain-dump-workspace'
@@ -44,6 +45,7 @@ export function AppShell() {
   const hydrated = usePilotStore((s) => s.hydrated)
   const loadError = usePilotStore((s) => s.loadError)
   const refresh = usePilotStore((s) => s.refresh)
+  const { hint, clear } = useIndigoHint()
 
   useEffect(() => {
     void refresh()
@@ -88,13 +90,15 @@ export function AppShell() {
   return (
     <div className="flex h-dvh w-full flex-col overflow-hidden md:flex-row">
       {!focusMode && <Sidebar />}
-      <main className="min-h-0 min-w-0 flex-1 overflow-auto">
+      {/* Keyed so a new screen starts at the top, not where the last one was scrolled to. */}
+      <main key={activeTab} className="min-h-0 min-w-0 flex-1 overflow-auto">
         {loadError && (
           <div className="flex items-center gap-2 border-b border-destructive/30 bg-destructive/10 px-4 py-2 text-xs text-destructive">
             <AlertCircle className="h-3.5 w-3.5 shrink-0" />
             Could not reach the server: {loadError}
           </div>
         )}
+        {hint && <IndigoHintCard hint={hint} onClose={clear} />}
         {LOCAL_ONLY_TABS.has(activeTab) && <LocalOnlyNotice />}
         {renderScreen()}
       </main>

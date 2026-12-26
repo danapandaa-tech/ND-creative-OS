@@ -172,7 +172,7 @@ export function Dashboard() {
         <Card className="border-border bg-card">
           <CardHeader>
             <CardTitle>Quick actions</CardTitle>
-            <CardDescription>Only the paths that are wired to your pilot data.</CardDescription>
+            <CardDescription>Go straight to what you need.</CardDescription>
           </CardHeader>
           <CardContent>
             <div className="grid gap-3 sm:grid-cols-3">

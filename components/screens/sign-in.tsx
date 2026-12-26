@@ -115,7 +115,7 @@ export function SignInScreen() {
               ) : (
                 <form onSubmit={handleForgotSubmit} className="space-y-4">
                   <p className="text-sm text-muted-foreground">
-                    Enter the email on your pilot account and we will send you a link to reset
+                    Enter the email on your account and we will send you a link to reset
                     your password.
                   </p>
                   <div className="space-y-2">
@@ -223,7 +223,7 @@ export function SignInScreen() {
                 ) : (
                   <LogIn className="h-4 w-4" />
                 )}
-                {mode === 'register' ? 'Create pilot account' : 'Sign in'}
+                {mode === 'register' ? 'Create account' : 'Sign in'}
               </Button>
 
               <Button
@@ -238,7 +238,7 @@ export function SignInScreen() {
               >
                 {mode === 'register'
                   ? 'Already have an account? Sign in'
-                  : 'New to the pilot? Create an account'}
+                  : 'New here? Create an account'}
               </Button>
 
               {mode === 'signin' && (
