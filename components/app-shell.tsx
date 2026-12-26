@@ -20,6 +20,7 @@ import { MarketplaceGenerator } from './screens/marketplace-generator'
 import { SocialContentStudio } from './screens/social-content-studio'
 import { SettingsScreen } from './screens/settings'
 import { SignInScreen } from './screens/sign-in'
+import { SparkScreen } from './screens/spark'
 
 /**
  * Screens that still hold state outside the pilot, labelled rather than hidden.
@@ -68,6 +69,8 @@ export function AppShell() {
         return <Dashboard />
       case 'brain-dump':
         return <BrainDumpWorkspace />
+      case 'spark':
+        return <SparkScreen />
       case 'memory':
         return <CreatorMemory />
       case 'marketplace':

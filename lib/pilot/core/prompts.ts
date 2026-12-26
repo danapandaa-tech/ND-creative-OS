@@ -53,6 +53,10 @@ export interface PromptContext {
   facts: Fact[]
   openActions: NextAction[]
   history: Message[]
+  /** How big the next action may be today. Set only for brain dumps. */
+  energyNote?: string | null
+  /** One-line Spark quiz result. Set only for brain dumps. */
+  sparkNote?: string | null
 }
 
 function truncate(text: string, max: number): string {
@@ -72,6 +76,13 @@ export function buildContextBlock(ctx: PromptContext): string {
     if (ctx.project.summary) lines.push(`Project summary: ${truncate(ctx.project.summary, 400)}`)
   } else {
     lines.push('PROJECT: not named yet')
+  }
+
+  if (ctx.energyNote) {
+    lines.push('', `ENERGY TODAY: ${ctx.energyNote} Do not comment on their energy.`)
+  }
+  if (ctx.sparkNote) {
+    lines.push('', `SPARK QUIZ RESULT: ${ctx.sparkNote}. Let it shape your wording; do not mention it.`)
   }
 
   if (ctx.facts.length > 0) {

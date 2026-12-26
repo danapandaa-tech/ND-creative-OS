@@ -13,11 +13,14 @@
 import { create } from 'zustand'
 import type {
   Conversation,
+  EnergyLevel,
+  EnergyReading,
   Fact,
   Message,
   NextAction,
   Project,
   ReentryCard,
+  SparkProfile,
   TurnResult,
 } from '@/lib/pilot/types.ts'
 import type { Access } from '@/lib/pilot/billing/access.ts'
@@ -109,6 +112,11 @@ interface PilotStore {
   recentModelRuns: ModelRunSummary[]
   /** Premium, credits and trial usage, as the server sees them. */
   access: Access | null
+  /** Today's energy, or null when not set today. */
+  energy: EnergyReading | null
+  spark: SparkProfile | null
+  /** Quiz answers so far. In memory only, and cleared with the session. */
+  sparkAnswers: number[]
 
   /** True while a turn is in flight, so the UI can disable the button. */
   submitting: boolean
@@ -128,6 +136,9 @@ interface PilotStore {
     projectTitle?: string | null
     idempotencyKey?: string | null
   }) => Promise<TurnOutcome>
+  setEnergy: (level: EnergyLevel) => Promise<{ ok: boolean; error?: string }>
+  setSparkAnswers: (answers: number[]) => void
+  submitSpark: (answers: number[]) => Promise<{ ok: boolean; error?: string }>
   reset: () => void
 }
 
@@ -142,6 +153,9 @@ const EMPTY = {
   facts: [] as Fact[],
   recentModelRuns: [] as ModelRunSummary[],
   access: null as Access | null,
+  energy: null as EnergyReading | null,
+  spark: null as SparkProfile | null,
+  sparkAnswers: [] as number[],
 }
 
 async function postJson(url: string, body: unknown): Promise<{ status: number; data: any }> {
@@ -210,6 +224,8 @@ export const usePilotStore = create<PilotStore>()((set, get) => ({
         facts: data.facts ?? [],
         recentModelRuns: data.recentModelRuns ?? [],
         access: data.access ?? null,
+        energy: data.energy ?? null,
+        spark: data.spark ?? null,
       })
     } catch (err) {
       // The server is unreachable. Say so instead of showing an empty app that
@@ -337,6 +353,22 @@ export const usePilotStore = create<PilotStore>()((set, get) => ({
     } finally {
       set({ submitting: false })
     }
+  },
+
+  setEnergy: async (level) => {
+    const reply = await postJson('/api/pilot/energy', { level }).catch(() => null)
+    if (!reply?.data?.ok) return { ok: false, error: reply?.data?.error }
+    set({ energy: reply.data.energy })
+    return { ok: true }
+  },
+
+  setSparkAnswers: (sparkAnswers) => set({ sparkAnswers }),
+
+  submitSpark: async (responses) => {
+    const reply = await postJson('/api/pilot/spark', { responses }).catch(() => null)
+    if (!reply?.data?.spark) return { ok: false, error: reply?.data?.error }
+    set({ spark: reply.data.spark, sparkAnswers: [] })
+    return { ok: true }
   },
 
   reset: () => set({ ...EMPTY, status: 'loading', hydrated: false, loadError: null }),

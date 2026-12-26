@@ -45,6 +45,7 @@ import {
   RotateCcw,
   Sparkles,
 } from 'lucide-react'
+import { EnergyCheckIn } from '@/components/energy-check-in'
 import { cn } from '@/lib/utils'
 import { ModelStatusCard } from './sign-in'
 
@@ -256,6 +257,7 @@ export function BrainDumpWorkspace() {
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
+              <EnergyCheckIn />
               <Textarea
                 placeholder={
                   continuing

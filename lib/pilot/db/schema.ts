@@ -352,6 +352,22 @@ CREATE TABLE IF NOT EXISTS pilot_generation_charges (
 CREATE INDEX IF NOT EXISTS idx_generation_charges_user
   ON pilot_generation_charges(user_id, status);
 
+-- The last energy check-in, one row per user. Additive: SCHEMA_VERSION stays at 1.
+CREATE TABLE IF NOT EXISTS pilot_energy (
+  user_id    TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  level      TEXT NOT NULL,
+  source     TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+-- Spark quiz result, one row per user. Only the computed result is stored, never
+-- the forty answers. Same table as the other Creator OS copy. Additive.
+CREATE TABLE IF NOT EXISTS spark_results (
+  user_id     TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  result_json TEXT NOT NULL,
+  updated_at  TEXT NOT NULL
+);
+
 -- Scheduled posting through Composio. A schedule is an ordered queue of drafts
 -- its owner picked; each due day publishes the next one. Days are UTC calendar
 -- dates (YYYY-MM-DD) because the runner is a daily cron.

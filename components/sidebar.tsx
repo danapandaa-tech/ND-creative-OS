@@ -7,6 +7,7 @@ import { usePathname } from 'next/navigation'
 import {
   LayoutDashboard,
   Brain,
+  Flame,
   User,
   ShoppingBag,
   Share2,
@@ -22,6 +23,7 @@ import { Button } from '@/components/ui/button'
 const navItems: { id: ActiveTab; label: string; icon: React.ElementType }[] = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { id: 'brain-dump', label: 'Brain Dump', icon: Brain },
+  { id: 'spark', label: 'Spark Quiz', icon: Flame },
   { id: 'marketplace', label: 'Marketplace', icon: ShoppingBag },
   { id: 'social', label: 'Social Studio', icon: Share2 },
   { id: 'memory', label: 'Creator Memory', icon: User },

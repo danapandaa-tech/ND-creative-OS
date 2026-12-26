@@ -40,6 +40,8 @@ import type {
   TurnResult,
 } from '../types.ts'
 import { promptContextForConversation } from './context.ts'
+import { currentEnergy, energyFromWords, energyNote } from '../cognitive/energy.ts'
+import { translateSparkProfile } from '../cognitive/spark.ts'
 import {
   buildReentryCard,
   detectDirective,
@@ -224,6 +226,11 @@ export async function submitTurn(db: Db, input: SubmitTurnInput): Promise<Submit
   // appends it separately and a retry must not duplicate it in the prompt.
   const ctx = await promptContextForConversation(db, userId, conversation.id)
   ctx.history = ctx.history.filter((m) => m.id !== userMessage.id)
+  // Saved before the call, so "I'm exhausted" already shrinks this step.
+  const said = energyFromWords(text)
+  if (said) await repo.saveEnergy(db, userId, said, 'words')
+  ctx.energyNote = energyNote(await currentEnergy(db, userId))
+  ctx.sparkNote = translateSparkProfile(await repo.getSparkResult(db, userId))?.summary ?? null
   const messages = buildTurnMessages(ctx, text)
 
   const outcome = await callModel(messages, config)

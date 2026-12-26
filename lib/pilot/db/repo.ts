@@ -18,6 +18,8 @@
 import { randomUUID } from 'node:crypto'
 import type { Db } from './client.ts'
 import type {
+  EnergyReading,
+  SparkResult,
   ContentDraft,
   Conversation,
   ConversationChannel,
@@ -1300,4 +1302,78 @@ export async function audit(
       'INSERT INTO audit_log (id, user_id, action, detail, created_at) VALUES (?, ?, ?, ?, ?)'
     )
     .run(randomUUID(), input.userId ?? null, input.action, input.detail ?? null, nowIso())
+}
+
+/* --------------------------------------------------------------- energy */
+
+/** The last recorded energy reading, however old. Callers decide if it is current. */
+export async function getEnergy(db: Db, userId: string): Promise<EnergyReading | null> {
+  const row = await db
+    .prepare('SELECT level, source, updated_at FROM pilot_energy WHERE user_id = ?')
+    .get(userId)
+  return row ? { level: row.level, source: row.source, updatedAt: row.updated_at } : null
+}
+
+export async function saveEnergy(
+  db: Db,
+  userId: string,
+  level: EnergyReading['level'],
+  source: EnergyReading['source']
+): Promise<EnergyReading> {
+  const updatedAt = nowIso()
+  await db
+    .prepare(
+      `INSERT INTO pilot_energy (user_id, level, source, updated_at) VALUES (?, ?, ?, ?)
+       ON CONFLICT(user_id) DO UPDATE SET
+         level = excluded.level, source = excluded.source, updated_at = excluded.updated_at`
+    )
+    .run(userId, level, source, updatedAt)
+  return { level, source, updatedAt }
+}
+
+/* ---------------------------------------------------------------- spark */
+
+/**
+ * Read the stored SPARK result, or null when the assessment has never been
+ * taken. A corrupt or structurally wrong blob degrades to null rather than
+ * throwing, so a bad row can never break state reads or a brain-dump turn.
+ */
+export async function getSparkResult(db: Db, userId: string): Promise<SparkResult | null> {
+  const row = await db
+    .prepare('SELECT result_json FROM spark_results WHERE user_id = ?')
+    .get(userId)
+  if (!row) return null
+  try {
+    const parsed = JSON.parse(row.result_json || 'null')
+    if (
+      !parsed ||
+      typeof parsed !== 'object' ||
+      typeof parsed.sparkIndex !== 'number' ||
+      typeof parsed.profileType !== 'string' ||
+      !parsed.results ||
+      typeof parsed.results !== 'object'
+    ) {
+      return null
+    }
+    return parsed as SparkResult
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Insert or replace the user's SPARK result. Upserts on the user_id primary key,
+ * so there is exactly one profile per user (retaking overwrites, as in the
+ * original engine). Only the computed result is stored — never raw responses.
+ */
+export async function saveSparkResult(db: Db, userId: string, result: SparkResult): Promise<void> {
+  await db
+    .prepare(
+      `INSERT INTO spark_results (user_id, result_json, updated_at)
+       VALUES (?, ?, ?)
+       ON CONFLICT(user_id) DO UPDATE SET
+         result_json = excluded.result_json,
+         updated_at = excluded.updated_at`
+    )
+    .run(userId, JSON.stringify(result), nowIso())
 }

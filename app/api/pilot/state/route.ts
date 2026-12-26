@@ -9,6 +9,8 @@ import { NextResponse } from 'next/server'
 import { getDb } from '@/lib/pilot/db/client.ts'
 import { getAccess } from '@/lib/pilot/billing/access.ts'
 import * as repo from '@/lib/pilot/db/repo.ts'
+import { currentEnergy } from '@/lib/pilot/cognitive/energy.ts'
+import { translateSparkProfile } from '@/lib/pilot/cognitive/spark.ts'
 import { describeReadiness, readModelConfig } from '@/lib/pilot/model/index.ts'
 import { optionalUser } from '@/lib/pilot/web/session.ts'
 
@@ -63,6 +65,8 @@ export async function GET(request: Request) {
     facts,
     recentModelRuns,
     access: await getAccess(db, userId),
+    energy: await currentEnergy(db, userId),
+    spark: translateSparkProfile(await repo.getSparkResult(db, userId)),
   })
 }
 
