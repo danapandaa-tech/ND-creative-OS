@@ -5,15 +5,18 @@
  *   credit_pack -> +30 generation credits
  *   premium     -> lifetime premium flag
  *
- * Matching order: payment_link id (env) first, then amount+currency fallback.
+ * A purchase counts only when it came through one of our two payment links
+ * (STRIPE_CREDITS_PLINK, STRIPE_PREMIUM_PLINK). Other products are sold on the
+ * same Stripe account, so a matching price proves nothing: those are stored in
+ * stripe_unmatched for a person to check. A full refund takes the grant back.
  * Every processed event id is recorded; duplicates are acknowledged without
  * double-granting. Purchases from an email with no account are stored in
  * stripe_unmatched for manual fulfilment instead of retrying forever.
  */
 import { randomUUID } from 'node:crypto'
 import type { Db } from '../db/client.ts'
-import { getUserByEmail } from '../db/repo.ts'
-import { grantCredits, grantPremium } from './entitlements.ts'
+import { audit, getUserByEmail } from '../db/repo.ts'
+import { grantCredits, grantPremium, removeCredits, revokePremium } from './entitlements.ts'
 
 export const CREDITS_PER_PACK = 30
 export const CREDITS_PACK_PENCE = 300 // £3.00
@@ -23,6 +26,8 @@ export type Product = 'credit_pack' | 'premium' | 'unknown'
 
 interface CheckoutSessionLike {
   payment_link?: string | null
+  payment_intent?: string | null
+  payment_status?: string | null
   amount_total?: number | null
   currency?: string | null
   customer_details?: { email?: string | null } | null
@@ -35,12 +40,14 @@ export function resolveProduct(session: CheckoutSessionLike): Product {
   const premiumPlink = process.env.STRIPE_PREMIUM_PLINK || null
   if (plink && creditsPlink && plink === creditsPlink) return 'credit_pack'
   if (plink && premiumPlink && plink === premiumPlink) return 'premium'
-  const amount = session.amount_total ?? 0
-  const currency = (session.currency ?? '').toLowerCase()
-  if (currency === 'gbp') {
-    if (amount === CREDITS_PACK_PENCE) return 'credit_pack'
-    if (amount === PREMIUM_PENCE) return 'premium'
-  }
+  return 'unknown'
+}
+
+/** What the price suggests. A hint for whoever checks the purchase, never a grant. */
+function productByPrice(session: CheckoutSessionLike): Product {
+  if ((session.currency ?? '').toLowerCase() !== 'gbp') return 'unknown'
+  if (session.amount_total === CREDITS_PACK_PENCE) return 'credit_pack'
+  if (session.amount_total === PREMIUM_PENCE) return 'premium'
   return 'unknown'
 }
 
@@ -51,7 +58,55 @@ export interface HandleOutcome {
     | 'duplicate'
     | 'unmatched_email'
     | 'unknown_product'
+    | 'needs_review'
+    | 'not_paid'
+    | 'refunded'
+    | 'refund_ignored'
   userId?: string
+}
+
+/** False when this event id was already handled. */
+async function recordEvent(db: Db, id: string, outcome: string, now: string, type = 'checkout.session.completed') {
+  const res = await db
+    .prepare(
+      'INSERT INTO stripe_events (event_id, type, outcome, created_at) VALUES (?, ?, ?, ?) ON CONFLICT (event_id) DO NOTHING'
+    )
+    .run(id, type, outcome, now)
+  return res.changes > 0
+}
+
+/** Take back what a fully refunded payment granted. Partial refunds change nothing. */
+export async function handleChargeRefunded(
+  db: Db,
+  event: { id: string; data?: { object?: { payment_intent?: string | null; refunded?: boolean } } }
+): Promise<HandleOutcome> {
+  const charge = event.data?.object ?? {}
+  const now = new Date().toISOString()
+  return db.transaction(async (tx): Promise<HandleOutcome> => {
+    const grant =
+      charge.refunded && charge.payment_intent
+        ? ((await tx
+            .prepare('SELECT user_id, product FROM stripe_grants WHERE payment_intent = ? AND revoked_at IS NULL')
+            .get(charge.payment_intent)) as { user_id: string; product: string } | undefined)
+        : undefined
+    const outcome = grant ? 'refunded' : 'refund_ignored'
+    if (!(await recordEvent(tx, event.id, outcome, now, 'charge.refunded'))) return { outcome: 'duplicate' }
+    if (!grant) return { outcome }
+    await tx
+      .prepare('UPDATE stripe_grants SET revoked_at = ? WHERE payment_intent = ?')
+      .run(now, charge.payment_intent!)
+    if (grant.product === 'credit_pack') {
+      await removeCredits(tx, grant.user_id, CREDITS_PER_PACK)
+    } else {
+      // Someone who paid twice and got one payment back keeps premium.
+      const other = await tx
+        .prepare("SELECT 1 AS n FROM stripe_grants WHERE user_id = ? AND product = 'premium' AND revoked_at IS NULL")
+        .get(grant.user_id)
+      if (!other) await revokePremium(tx, grant.user_id)
+    }
+    await audit(tx, { userId: grant.user_id, action: 'stripe_refund', detail: `event ${event.id} ${grant.product}` })
+    return { outcome, userId: grant.user_id }
+  })
 }
 
 export async function handleCheckoutCompleted(
@@ -67,37 +122,29 @@ export async function handleCheckoutCompleted(
   ).trim().toLowerCase()
   const now = new Date().toISOString()
 
-  if (product === 'unknown') {
-    await db
-      .prepare(
-        'INSERT INTO stripe_events (event_id, type, outcome, created_at) VALUES (?, ?, ?, ?) ON CONFLICT (event_id) DO NOTHING'
-      )
-      .run(event.id, 'checkout.session.completed', 'unknown_product', now)
+  // Bank-style payments complete checkout before the money arrives.
+  if (session.payment_status === 'unpaid') return { outcome: 'not_paid' }
+
+  const guess = product === 'unknown' ? productByPrice(session) : product
+  if (guess === 'unknown') {
+    await recordEvent(db, event.id, 'unknown_product', now)
     return { outcome: 'unknown_product' }
   }
 
-  const user = email ? await getUserByEmail(db, email) : null
+  const user = product !== 'unknown' && email ? await getUserByEmail(db, email) : null
   if (!user) {
-    await db
-      .prepare(
-        `INSERT INTO stripe_unmatched (id, event_id, email, product, amount, currency, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`
-      )
-      .run(
-        randomUUID(),
-        event.id,
-        email || null,
-        product,
-        session.amount_total ?? null,
-        session.currency ?? null,
-        now
-      )
-    await db
-      .prepare(
-        'INSERT INTO stripe_events (event_id, type, outcome, created_at) VALUES (?, ?, ?, ?) ON CONFLICT (event_id) DO NOTHING'
-      )
-      .run(event.id, 'checkout.session.completed', 'unmatched_email', now)
-    return { outcome: 'unmatched_email' }
+    const outcome = product === 'unknown' ? 'needs_review' : 'unmatched_email'
+    return db.transaction(async (tx): Promise<HandleOutcome> => {
+      // Stripe resends events, and a resend must not list the purchase twice.
+      if (!(await recordEvent(tx, event.id, outcome, now))) return { outcome: 'duplicate' }
+      await tx
+        .prepare(
+          `INSERT INTO stripe_unmatched (id, event_id, email, product, amount, currency, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`
+        )
+        .run(randomUUID(), event.id, email || null, guess, session.amount_total ?? null, session.currency ?? null, now)
+      return { outcome }
+    })
   }
 
   return db.transaction(async (tx): Promise<HandleOutcome> => {
@@ -107,6 +154,14 @@ export async function handleCheckoutCompleted(
       )
       .run(event.id, 'checkout.session.completed', 'pending', now)
     if (inserted.changes === 0) return { outcome: 'duplicate', userId: user.id }
+    if (session.payment_intent) {
+      await tx
+        .prepare(
+          `INSERT INTO stripe_grants (payment_intent, user_id, product, created_at) VALUES (?, ?, ?, ?)
+           ON CONFLICT (payment_intent) DO NOTHING`
+        )
+        .run(session.payment_intent, user.id, product, now)
+    }
     if (product === 'credit_pack') {
       await grantCredits(tx as Db, user.id, CREDITS_PER_PACK)
       await tx

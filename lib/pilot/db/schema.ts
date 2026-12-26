@@ -330,6 +330,15 @@ CREATE TABLE IF NOT EXISTS stripe_unmatched (
   created_at TEXT NOT NULL
 );
 
+-- What each payment granted, so a refund can take back exactly that. Additive.
+CREATE TABLE IF NOT EXISTS stripe_grants (
+  payment_intent TEXT PRIMARY KEY,
+  user_id        TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  product        TEXT NOT NULL,
+  created_at     TEXT NOT NULL,
+  revoked_at     TEXT
+);
+
 CREATE INDEX IF NOT EXISTS idx_stripe_unmatched_created
   ON stripe_unmatched(created_at DESC);
 

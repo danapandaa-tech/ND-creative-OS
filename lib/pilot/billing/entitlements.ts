@@ -40,6 +40,22 @@ export async function grantCredits(db: Db, userId: string, amount: number): Prom
   ).run(userId, amount, now)
 }
 
+export async function revokePremium(db: Db, userId: string): Promise<void> {
+  await db
+    .prepare('UPDATE user_entitlements SET premium = 0, updated_at = ? WHERE user_id = ?')
+    .run(new Date().toISOString(), userId)
+}
+
+/** Take credits back after a refund. Never below zero: used credits stay used. */
+export async function removeCredits(db: Db, userId: string, amount: number): Promise<void> {
+  await db
+    .prepare(
+      `UPDATE user_entitlements SET credits = CASE WHEN credits > ? THEN credits - ? ELSE 0 END, updated_at = ?
+       WHERE user_id = ?`
+    )
+    .run(amount, amount, new Date().toISOString(), userId)
+}
+
 /** Spend one credit. Returns false when the balance is insufficient. */
 export async function consumeCredit(db: Db, userId: string): Promise<boolean> {
   const now = new Date().toISOString()

@@ -9,7 +9,7 @@
 import { NextResponse } from 'next/server'
 import Stripe from 'stripe'
 import { getDb } from '@/lib/pilot/db/client.ts'
-import { handleCheckoutCompleted } from '@/lib/pilot/billing/stripe-webhook.ts'
+import { handleChargeRefunded, handleCheckoutCompleted } from '@/lib/pilot/billing/stripe-webhook.ts'
 
 export const dynamic = 'force-dynamic'
 
@@ -33,7 +33,11 @@ export async function POST(req: Request) {
     return NextResponse.json({ ok: false, error: 'Invalid signature.' }, { status: 400 })
   }
 
-  if (event.type !== 'checkout.session.completed') {
+  if (event.type === 'charge.refunded') {
+    const result = await handleChargeRefunded(getDb(), event as unknown as { id: string })
+    return NextResponse.json({ received: true, ...result })
+  }
+  if (event.type !== 'checkout.session.completed' && event.type !== 'checkout.session.async_payment_succeeded') {
     return NextResponse.json({ received: true, outcome: 'ignored_type' })
   }
   const result = await handleCheckoutCompleted(

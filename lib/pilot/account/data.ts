@@ -23,6 +23,7 @@ export const ACCOUNT_TABLES: { name: string; secret?: string[] }[] = [
   { name: 'pilot_automation_runs' },
   { name: 'pilot_automation_schedules' },
   { name: 'pilot_generation_charges' },
+  { name: 'stripe_grants' },
   { name: 'user_entitlements' },
   { name: 'pilot_user_buffer_keys', secret: ['key_ciphertext'] },
   { name: 'pilot_password_resets', secret: ['token_hash'] },

@@ -13,6 +13,7 @@ import { openIsolatedDb, closeDb } from '../lib/pilot/db/client.ts'
 import * as repo from '../lib/pilot/db/repo.ts'
 import {
   CREDITS_PER_PACK,
+  handleChargeRefunded,
   handleCheckoutCompleted,
   resolveProduct,
 } from '../lib/pilot/billing/stripe-webhook.ts'
@@ -21,7 +22,7 @@ import { getEntitlement } from '../lib/pilot/billing/entitlements.ts'
 function session(overrides: Record<string, unknown> = {}) {
   return {
     id: 'cs_test_123',
-    payment_link: null,
+    payment_link: 'plink_credits',
     amount_total: 300,
     currency: 'gbp',
     customer_details: { email: 'Buyer@Example.com' },
@@ -45,26 +46,38 @@ async function makeBuyer(db: any) {
 describe('stripe webhook', () => {
   let db: any
   before(async () => {
+    process.env.STRIPE_CREDITS_PLINK = 'plink_credits'
+    process.env.STRIPE_PREMIUM_PLINK = 'plink_premium'
     db = openIsolatedDb(':memory:')
     await makeBuyer(db)
   })
   after(async () => {
+    delete process.env.STRIPE_CREDITS_PLINK
+    delete process.env.STRIPE_PREMIUM_PLINK
     await closeDb()
   })
 
-  test('amount fallback resolves the £3 pack and £29 premium', () => {
+  test('only our own payment links count, whatever the price', () => {
     assert.equal(resolveProduct(session()), 'credit_pack')
-    assert.equal(resolveProduct(session({ amount_total: 2900 })), 'premium')
-    assert.equal(resolveProduct(session({ amount_total: 999, currency: 'usd' })), 'unknown')
+    assert.equal(resolveProduct(session({ payment_link: 'plink_premium', amount_total: 300 })), 'premium')
+    for (const payment_link of [null, 'plink_something_else']) {
+      assert.equal(resolveProduct(session({ payment_link, amount_total: 2900 })), 'unknown')
+    }
   })
 
-  test('plink env mapping wins over amounts', () => {
-    process.env.STRIPE_CREDITS_PLINK = 'plink_credits'
-    process.env.STRIPE_PREMIUM_PLINK = 'plink_premium'
-    assert.equal(resolveProduct(session({ payment_link: 'plink_premium', amount_total: 300 })), 'premium')
-    assert.equal(resolveProduct(session({ payment_link: 'plink_credits' })), 'credit_pack')
-    delete process.env.STRIPE_CREDITS_PLINK
-    delete process.env.STRIPE_PREMIUM_PLINK
+  test('another £29 sale grants nothing and is listed once for a person to check', async () => {
+    const buyer = await repo.getUserByEmail(db, 'buyer@example.com')
+    const e = event('evt_other_29', session({ payment_link: 'plink_other', amount_total: 2900 }))
+    assert.equal((await handleCheckoutCompleted(db, e)).outcome, 'needs_review')
+    assert.equal((await handleCheckoutCompleted(db, e)).outcome, 'duplicate')
+    assert.equal((await getEntitlement(db, buyer!.id)).premium, false)
+    const rows = await db.prepare('SELECT product FROM stripe_unmatched WHERE event_id = ?').all('evt_other_29')
+    assert.deepEqual(rows.map((r: any) => r.product), ['premium'])
+  })
+
+  test('nothing is granted until the money has arrived', async () => {
+    const e = event('evt_unpaid', session({ payment_status: 'unpaid' }))
+    assert.equal((await handleCheckoutCompleted(db, e)).outcome, 'not_paid')
   })
 
   test('credit pack grants 30 credits once; duplicate event is a no-op', async () => {
@@ -84,7 +97,7 @@ describe('stripe webhook', () => {
     const buyer = await repo.getUserByEmail(db, 'buyer@example.com')
     const res = await handleCheckoutCompleted(
       db,
-      event('evt_premium_1', session({ amount_total: 2900 }))
+      event('evt_premium_1', session({ payment_link: 'plink_premium', amount_total: 2900 }))
     )
     assert.equal(res.outcome, 'premium_granted')
     const ent = await getEntitlement(db, buyer!.id)
@@ -108,9 +121,30 @@ describe('stripe webhook', () => {
   test('unknown products are recorded and ignored', async () => {
     const res = await handleCheckoutCompleted(
       db,
-      event('evt_unknown_1', session({ amount_total: 5000, currency: 'gbp' }))
+      event('evt_unknown_1', session({ payment_link: null, amount_total: 5000, currency: 'gbp' }))
     )
     assert.equal(res.outcome, 'unknown_product')
+  })
+
+  test('a full refund takes back what that payment granted, once', async () => {
+    const user = await repo.createUser(db, { email: 'refund@example.com', displayName: 'R', passwordHash: 'x' })
+    const mine = { customer_details: { email: 'refund@example.com' } }
+    const buy = (id: string, over: Record<string, unknown>) =>
+      handleCheckoutCompleted(db, event(id, session({ ...mine, payment_intent: 'pi_' + id, ...over })))
+    const refund = (id: string, pi: string, refunded = true) =>
+      handleChargeRefunded(db, { id, data: { object: { payment_intent: pi, refunded } } })
+    await buy('p1', { payment_link: 'plink_premium' })
+    await buy('p2', { payment_link: 'plink_premium' })
+    await buy('c1', {})
+
+    assert.equal((await refund('r0', 'pi_p1', false)).outcome, 'refund_ignored')
+    assert.equal((await refund('r1', 'pi_p1')).outcome, 'refunded')
+    assert.equal((await getEntitlement(db, user.id)).premium, true) // still paid once
+    assert.equal((await refund('r2', 'pi_p2')).outcome, 'refunded')
+    assert.equal((await refund('r3', 'pi_c1')).outcome, 'refunded')
+    assert.deepEqual(await getEntitlement(db, user.id), { userId: user.id, premium: false, credits: 0 })
+    assert.equal((await refund('r4', 'pi_c1')).outcome, 'refund_ignored')
+    assert.equal((await refund('r5', 'pi_unrelated')).outcome, 'refund_ignored')
   })
 })
 
