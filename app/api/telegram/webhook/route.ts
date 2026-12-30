@@ -1,3 +1,4 @@
+import { adminReply, isAdminCommand } from '@/lib/pilot/telegram/admin.ts'
 import { NextResponse } from 'next/server'
 import { timingSafeEqual } from 'node:crypto'
 import { getDb } from '@/lib/pilot/db/client.ts'
@@ -136,6 +137,17 @@ async function handleUpdate(update: TelegramUpdate): Promise<void> {
   const text = message.text.trim()
   const chatId = String(message.chat.id)
   const username = message.chat.username ?? message.from?.username ?? null
+  if (isAdminCommand(text)) {
+    // Reserve these commands even when disabled. Never send admin input to submitTurn.
+    if (message.chat.type !== 'private' || process.env.PILOT_LOCAL_ONLY !== 'true' ||
+        process.env.PILOT_TELEGRAM_ADMIN !== 'true' || process.env.DATABASE_URL ||
+        process.env.POSTGRES_URL || !process.env.PILOT_DB_PATH?.endsWith('.hermes.sqlite')) return
+    const reply = await adminReply(getDb(), {
+      chatId, senderId: String(message.from?.id ?? ''), privateChat: true,
+    }, text)
+    await sendTelegram(chatId, reply)
+    return
+  }
   const db = getDb()
 
   if (text.startsWith('/start')) {
@@ -264,3 +276,4 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: false, error: 'telegram_handler_failed' }, { status: 500 })
   }
 }
+
