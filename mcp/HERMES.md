@@ -31,3 +31,10 @@ Run the isolated local setup above first. Test with node --test tests/issue-brid
 - Only with permission to post to that specific private issue, run node mcp/issue-bridge.mjs publish-status ISSUE_NUMBER ACTION_ID. This posts a fixed status with a deduplication marker. No task notes, chat, evidence or model calls. Anyone with repository access can see the status. Use a single writer and check ambiguous failures before retrying. No scheduling, Telegram or production configuration changes.
 - The bridge uses GitHub and local SQLite. It does not connect the hosted app or wake either agent. Hermes itself may consume inference if invoked. For no-inference transfers run the Node command directly.
 
+## CreatoND after Orbit
+
+Keep the optional issue bridge off. Run `node --test tests/telegram-admin.test.ts` with Node 24. The fixture exercises the handler offline. For a webhook integration test use only a mocked Telegram transport and fictional linked private chat. Stub submitTurn to fail on invocation. Use the isolated local profile with PILOT_LOCAL_ONLY=true, PILOT_TELEGRAM_ADMIN=true and PILOT_DB_PATH ending in .hermes.sqlite. Unset DATABASE_URL and POSTGRES_URL. Never repoint the live webhook or start a second poller.
+
+Check /today (suggested focus), /projects, /tasks, /blocked, /progress, /resume and /digest. Try /done followed by a full task ID twice and verify the same task in the local UI. Check that an unlinked sender cannot complete it. These commands bypass inference. Ordinary chat remains separate and can incur costs.
+
+Digest is on demand only. Check external Hermes jobs and Windows Task Scheduler read-only for existing reminders. Do not register schedules, send messages, deploy or merge. Report fixture results separately from live status.
