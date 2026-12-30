@@ -75,7 +75,10 @@ server.registerTool('get_task', {
   if (!task || task.projectId !== projectId) throw Error()
   const updates = await tx.prepare(`SELECT operation, created, payload FROM hermes_updates
     WHERE owner=? AND task=? ORDER BY rowid DESC LIMIT 20`).all(user, actionId)
-  return { task, updates }
+  const link = await tx.prepare('SELECT idempotency_key FROM next_actions WHERE user_id=? AND id=?')
+      .get(user, actionId) as { idempotency_key: string | null }
+    const operationId = link.idempotency_key?.match(/^hermes:(github-\d+-\d+-proposal)$/)?.[1]
+    return { task: { ...task, operationId }, updates }
 }))
 
 server.registerTool('record_progress', {
